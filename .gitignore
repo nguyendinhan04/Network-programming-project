@@ -1,0 +1,25 @@
+# Compiled object files
+*.o
+
+# Binaries
+bin/
+
+# Database files
+*.db
+
+# Log files
+*.log
+
+# Executables
+*.out
+*.exe
+
+# IDE / editor artifacts
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# macOS
+.DS_Store
