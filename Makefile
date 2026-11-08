@@ -37,7 +37,7 @@ CLI_SRCS = client/main.c \
 SRV_OBJS = $(SRV_SRCS:.c=.o)
 CLI_OBJS = $(CLI_SRCS:.c=.o)
 
-.PHONY: all server client clean
+.PHONY: all server client clean test_rb test_logger
 
 all: server client
 
@@ -48,6 +48,16 @@ server: $(BIN_DIR) $(SRV_OBJS)
 client: $(BIN_DIR) $(CLI_OBJS)
 	$(CC) $(CFLAGS) -o $(CLI_BIN) $(CLI_OBJS) $(LIBS)
 	@echo ">>> Client built: $(CLI_BIN)"
+
+test_rb: $(BIN_DIR) common/ring_buffer.c tests/test_ring_buffer.c
+	$(CC) $(CFLAGS) -Icommon common/ring_buffer.c tests/test_ring_buffer.c -o $(BIN_DIR)/test_ring_buffer
+	@echo ">>> Running RingBuffer Unit Tests:"
+	./$(BIN_DIR)/test_ring_buffer
+
+test_logger: $(BIN_DIR) common/logger.c tests/test_logger.c
+	$(CC) $(CFLAGS) -Icommon common/logger.c tests/test_logger.c -o $(BIN_DIR)/test_logger $(LIBS)
+	@echo ">>> Running Logger Unit Tests:"
+	./$(BIN_DIR)/test_logger
 
 $(BIN_DIR):
 	mkdir -p $(BIN_DIR)
