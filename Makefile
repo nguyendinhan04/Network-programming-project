@@ -37,7 +37,7 @@ CLI_SRCS = client/main.c \
 SRV_OBJS = $(SRV_SRCS:.c=.o)
 CLI_OBJS = $(CLI_SRCS:.c=.o)
 
-.PHONY: all server client clean
+.PHONY: all server client clean test_rb test_logger test_db test_session test_router
 
 all: server client
 
@@ -48,6 +48,31 @@ server: $(BIN_DIR) $(SRV_OBJS)
 client: $(BIN_DIR) $(CLI_OBJS)
 	$(CC) $(CFLAGS) -o $(CLI_BIN) $(CLI_OBJS) $(LIBS)
 	@echo ">>> Client built: $(CLI_BIN)"
+
+test_rb: $(BIN_DIR) common/ring_buffer.c tests/test_ring_buffer.c
+	$(CC) $(CFLAGS) -Icommon common/ring_buffer.c tests/test_ring_buffer.c -o $(BIN_DIR)/test_ring_buffer
+	@echo ">>> Running RingBuffer Unit Tests:"
+	./$(BIN_DIR)/test_ring_buffer
+
+test_logger: $(BIN_DIR) common/logger.c tests/test_logger.c
+	$(CC) $(CFLAGS) -Icommon common/logger.c tests/test_logger.c -o $(BIN_DIR)/test_logger $(LIBS)
+	@echo ">>> Running Logger Unit Tests:"
+	./$(BIN_DIR)/test_logger
+
+test_db: $(BIN_DIR) server/db_manager.c tests/test_db_manager.c
+	$(CC) $(CFLAGS) -Icommon -Iserver server/db_manager.c tests/test_db_manager.c -o $(BIN_DIR)/test_db_manager $(LIBS)
+	@echo ">>> Running Database Manager Unit Tests:"
+	./$(BIN_DIR)/test_db_manager
+
+test_session: $(BIN_DIR) server/session.c common/ring_buffer.c tests/test_session.c
+	$(CC) $(CFLAGS) -Icommon -Iserver server/session.c common/ring_buffer.c tests/test_session.c -o $(BIN_DIR)/test_session $(LIBS)
+	@echo ">>> Running Session Manager Unit Tests:"
+	./$(BIN_DIR)/test_session
+
+test_router: $(BIN_DIR) $(filter-out server/main.c, $(SRV_SRCS)) tests/test_router.c
+	$(CC) $(CFLAGS) -Icommon -Iserver $(filter-out server/main.c, $(SRV_SRCS)) tests/test_router.c -o $(BIN_DIR)/test_router $(LIBS)
+	@echo ">>> Running Router & Access Control Unit Tests:"
+	./$(BIN_DIR)/test_router
 
 $(BIN_DIR):
 	mkdir -p $(BIN_DIR)

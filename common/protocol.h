@@ -71,6 +71,7 @@ typedef struct {
 // ---------------------------------------------------------------------------
 #define CMD_REGISTER        "REGISTER"
 #define CMD_LOGIN           "LOGIN"
+#define CMD_LOGOUT          "LOGOUT"
 #define CMD_CREATE_TEAM     "CREATE_TEAM"
 #define CMD_INVITE_PLAYER   "INVITE_PLAYER"
 #define CMD_REQUEST_JOIN    "REQUEST_JOIN"

@@ -57,4 +57,9 @@ void session_destroy(int socket_fd);
  */
 void session_list_all(ClientSession **out, int *count);
 
+/**
+ * Generate a standard cryptographically random UUID v4 string (36 chars + '\0').
+ */
+void session_generate_token(char out_token[TOKEN_LEN]);
+
 #endif /* SESSION_H */
