@@ -37,7 +37,7 @@ CLI_SRCS = client/main.c \
 SRV_OBJS = $(SRV_SRCS:.c=.o)
 CLI_OBJS = $(CLI_SRCS:.c=.o)
 
-.PHONY: all server client clean test_rb test_logger
+.PHONY: all server client clean test_rb test_logger test_db
 
 all: server client
 
@@ -58,6 +58,11 @@ test_logger: $(BIN_DIR) common/logger.c tests/test_logger.c
 	$(CC) $(CFLAGS) -Icommon common/logger.c tests/test_logger.c -o $(BIN_DIR)/test_logger $(LIBS)
 	@echo ">>> Running Logger Unit Tests:"
 	./$(BIN_DIR)/test_logger
+
+test_db: $(BIN_DIR) server/db_manager.c tests/test_db_manager.c
+	$(CC) $(CFLAGS) -Icommon -Iserver server/db_manager.c tests/test_db_manager.c -o $(BIN_DIR)/test_db_manager $(LIBS)
+	@echo ">>> Running Database Manager Unit Tests:"
+	./$(BIN_DIR)/test_db_manager
 
 $(BIN_DIR):
 	mkdir -p $(BIN_DIR)
