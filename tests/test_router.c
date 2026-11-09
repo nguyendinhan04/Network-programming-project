@@ -11,9 +11,12 @@
 #include <unistd.h>
 #include "router.h"
 #include "game_state.h"
+#include "db_manager.h"
 #include "../common/protocol.h"
 #include "../common/logger.h"
 #include "../common/cJSON.h"
+
+#define TEST_ROUTER_DB "test_router.db"
 
 // Khởi tạo global game state cho test
 GameState g_game_state;
@@ -36,6 +39,10 @@ static int read_response_status(int test_fd) {
 void test_access_control() {
     int sv[2];
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+
+    // Khởi tạo Database cho test
+    remove(TEST_ROUTER_DB);
+    assert(db_init(TEST_ROUTER_DB) == 0);
 
     ClientSession session;
     memset(&session, 0, sizeof(session));
@@ -93,6 +100,9 @@ void test_access_control() {
 
     printf("[TEST 6] Đăng ký / Đăng nhập được đi qua mà không cần login trước ... ");
     session.state = STATE_UNAUTHENTICATED;
+    session.username[0] = '\0';
+    session.token[0] = '\0';
+
     // Gửi lệnh REGISTER (TV1 handler đã có sẵn)
     cJSON *req6 = cJSON_Parse("{\"cmd\":\"REGISTER\",\"username\":\"testuser\",\"password\":\"123456\"}");
     router_dispatch(&session, req6);
@@ -104,6 +114,8 @@ void test_access_control() {
 
     close(sv[0]);
     close(sv[1]);
+    db_close();
+    remove(TEST_ROUTER_DB);
 }
 
 int main() {
