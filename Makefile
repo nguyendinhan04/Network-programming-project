@@ -37,7 +37,7 @@ CLI_SRCS = client/main.c \
 SRV_OBJS = $(SRV_SRCS:.c=.o)
 CLI_OBJS = $(CLI_SRCS:.c=.o)
 
-.PHONY: all server client clean test_rb test_logger test_db test_session
+.PHONY: all server client clean test_rb test_logger test_db test_session test_router
 
 all: server client
 
@@ -68,6 +68,11 @@ test_session: $(BIN_DIR) server/session.c common/ring_buffer.c tests/test_sessio
 	$(CC) $(CFLAGS) -Icommon -Iserver server/session.c common/ring_buffer.c tests/test_session.c -o $(BIN_DIR)/test_session $(LIBS)
 	@echo ">>> Running Session Manager Unit Tests:"
 	./$(BIN_DIR)/test_session
+
+test_router: $(BIN_DIR) $(filter-out server/main.c, $(SRV_SRCS)) tests/test_router.c
+	$(CC) $(CFLAGS) -Icommon -Iserver $(filter-out server/main.c, $(SRV_SRCS)) tests/test_router.c -o $(BIN_DIR)/test_router $(LIBS)
+	@echo ">>> Running Router & Access Control Unit Tests:"
+	./$(BIN_DIR)/test_router
 
 $(BIN_DIR):
 	mkdir -p $(BIN_DIR)

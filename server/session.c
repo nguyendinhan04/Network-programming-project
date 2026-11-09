@@ -12,6 +12,7 @@
 #include <pthread.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <stdint.h>
 
 static ClientSession s_sessions[MAX_CLIENTS];
 static pthread_mutex_t s_session_mutex = PTHREAD_MUTEX_INITIALIZER;
