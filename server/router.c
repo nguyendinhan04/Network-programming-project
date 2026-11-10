@@ -95,15 +95,19 @@ void router_dispatch(ClientSession *session, cJSON *request) {
             return;
         }
 
-        // Nếu client gửi kèm token trong JSON, xác thực token có khớp với phiên không
+        // Token phải ở cấp cao nhất và phải thuộc chính session của kết nối này.
         cJSON *tok_item = cJSON_GetObjectItem(request, "token");
+        ClientSession *token_session = NULL;
         if (tok_item && cJSON_IsString(tok_item)) {
-            if (strcmp(tok_item->valuestring, session->token) != 0) {
-                log_event(LOG_WARNING, session->client_ip, session->username,
-                          "Tu choi thuc thi: Token gui kem khong khop voi phien");
-                send_response(session, STATUS_UNAUTHORIZED, "Token xac thuc khong hop le", NULL);
-                return;
-            }
+            token_session = session_find_by_token(tok_item->valuestring);
+        }
+        if (!tok_item || !cJSON_IsString(tok_item) ||
+            !token_session || token_session != session ||
+            strcmp(tok_item->valuestring, session->token) != 0) {
+            log_event(LOG_WARNING, session->client_ip, session->username,
+                      "Tu choi thuc thi: Token thieu, khong hop le hoac khong thuoc session");
+            send_response(session, STATUS_UNAUTHORIZED, "Token xac thuc khong hop le", NULL);
+            return;
         }
     }
 
@@ -144,7 +148,11 @@ void router_dispatch(ClientSession *session, cJSON *request) {
     // 5. Ghi log hành động và chuyển tiếp sang Handler tương ứng
     log_event(LOG_ACTION, session->client_ip, session->username, "EXECUTE_CMD: %s", cmd_str);
 
-    // Hỗ trợ cả 2 định dạng: payload nằm trong object "data" hoặc nằm trực tiếp tại root
+    // Payload chỉ được nhận trong object "data"; không hỗ trợ trường ở root.
     cJSON *data_payload = cJSON_GetObjectItem(request, "data");
-    matched_route->handler(session, data_payload ? data_payload : request);
+    if (!data_payload || !cJSON_IsObject(data_payload)) {
+        send_response(session, STATUS_BAD_REQUEST, "Truong 'data' phai la object", NULL);
+        return;
+    }
+    matched_route->handler(session, data_payload);
 }
