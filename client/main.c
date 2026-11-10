@@ -95,6 +95,8 @@ int main(int argc, char *argv[]) {
 
         // Dong goi ban tin JSON theo cu phap router
         cJSON *json = cJSON_CreateObject();
+        cJSON *data = cJSON_CreateObject();
+        cJSON_AddItemToObject(json, "data", data);
 
         if (strcmp(cmd, "register") == 0) {
             if (tokens < 3) {
@@ -103,8 +105,8 @@ int main(int argc, char *argv[]) {
                 continue;
             }
             cJSON_AddStringToObject(json, "cmd", CMD_REGISTER);
-            cJSON_AddStringToObject(json, "username", arg1);
-            cJSON_AddStringToObject(json, "password", arg2);
+            cJSON_AddStringToObject(data, "username", arg1);
+            cJSON_AddStringToObject(data, "password", arg2);
         } else if (strcmp(cmd, "login") == 0) {
             if (tokens < 3) {
                 printf(ANSI_YELLOW "Cu phap: login <username> <password>\n" ANSI_RESET);
@@ -112,8 +114,8 @@ int main(int argc, char *argv[]) {
                 continue;
             }
             cJSON_AddStringToObject(json, "cmd", CMD_LOGIN);
-            cJSON_AddStringToObject(json, "username", arg1);
-            cJSON_AddStringToObject(json, "password", arg2);
+            cJSON_AddStringToObject(data, "username", arg1);
+            cJSON_AddStringToObject(data, "password", arg2);
         } else if (strcmp(cmd, "logout") == 0) {
             cJSON_AddStringToObject(json, "cmd", CMD_LOGOUT);
         } else if (strcmp(cmd, "team_create") == 0) {
@@ -123,7 +125,7 @@ int main(int argc, char *argv[]) {
                 continue;
             }
             cJSON_AddStringToObject(json, "cmd", CMD_CREATE_TEAM);
-            cJSON_AddStringToObject(json, "team_name", arg1);
+            cJSON_AddStringToObject(data, "team_name", arg1);
         } else if (strcmp(cmd, "team_list") == 0) {
             cJSON_AddStringToObject(json, "cmd", CMD_LIST_TEAMS);
         } else if (strcmp(cmd, "team_kick") == 0) {
@@ -133,7 +135,7 @@ int main(int argc, char *argv[]) {
                 continue;
             }
             cJSON_AddStringToObject(json, "cmd", CMD_KICK_MEMBER);
-            cJSON_AddStringToObject(json, "target", arg1);
+            cJSON_AddStringToObject(data, "target", arg1);
         } else if (strcmp(cmd, "start") == 0) {
             cJSON_AddStringToObject(json, "cmd", CMD_START_GAME);
         } else if (strcmp(cmd, "resources") == 0) {
@@ -143,8 +145,8 @@ int main(int argc, char *argv[]) {
         } else {
             // Cho phep nguoi dung go thang lenh tuy y len Server
             cJSON_AddStringToObject(json, "cmd", cmd);
-            if (tokens >= 2) cJSON_AddStringToObject(json, "arg1", arg1);
-            if (tokens >= 3) cJSON_AddStringToObject(json, "arg2", arg2);
+            if (tokens >= 2) cJSON_AddStringToObject(data, "arg1", arg1);
+            if (tokens >= 3) cJSON_AddStringToObject(data, "arg2", arg2);
         }
 
         // Gui goi tin qua mang
