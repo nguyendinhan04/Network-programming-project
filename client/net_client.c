@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
 #include <unistd.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -19,6 +20,8 @@
 static int        s_sock_fd = -1;
 static RingBuffer s_rx_buf;
 static volatile int s_client_running = 1;
+static char       s_auth_token[TOKEN_LEN];
+static pthread_mutex_t s_token_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 int client_connect(const char *host, int port) {
     if (!host || port <= 0) return -1;
@@ -50,11 +53,17 @@ int client_connect(const char *host, int port) {
 
     ring_buffer_init(&s_rx_buf);
     s_client_running = 1;
+    pthread_mutex_lock(&s_token_mutex);
+    s_auth_token[0] = '\0';
+    pthread_mutex_unlock(&s_token_mutex);
     return s_sock_fd;
 }
 
 void client_disconnect(void) {
     s_client_running = 0;
+    pthread_mutex_lock(&s_token_mutex);
+    s_auth_token[0] = '\0';
+    pthread_mutex_unlock(&s_token_mutex);
     if (s_sock_fd >= 0) {
         close(s_sock_fd);
         s_sock_fd = -1;
@@ -64,7 +73,30 @@ void client_disconnect(void) {
 void client_send_command(cJSON *cmd) {
     if (s_sock_fd < 0 || !cmd) return;
 
-    char *json_str = cJSON_PrintUnformatted(cmd);
+    char *original_json = cJSON_PrintUnformatted(cmd);
+    if (!original_json) return;
+
+    cJSON *request = cJSON_Parse(original_json);
+    free(original_json);
+    if (!request) return;
+
+    cJSON *cmd_item = cJSON_GetObjectItem(request, "cmd");
+    const char *cmd_name = (cmd_item && cJSON_IsString(cmd_item)) ?
+                           cmd_item->valuestring : "";
+    if (strcmp(cmd_name, CMD_REGISTER) != 0 && strcmp(cmd_name, CMD_LOGIN) != 0) {
+        char token[TOKEN_LEN];
+        pthread_mutex_lock(&s_token_mutex);
+        strncpy(token, s_auth_token, sizeof(token) - 1);
+        token[sizeof(token) - 1] = '\0';
+        pthread_mutex_unlock(&s_token_mutex);
+
+        if (token[0] != '\0' && !cJSON_GetObjectItem(request, "token")) {
+            cJSON_AddStringToObject(request, "token", token);
+        }
+    }
+
+    char *json_str = cJSON_PrintUnformatted(request);
+    cJSON_Delete(request);
     if (!json_str) return;
 
     size_t len = strlen(json_str);
@@ -124,6 +156,22 @@ void *client_receiver_thread(void *arg) {
             } else if (status_item && cJSON_IsNumber(status_item)) {
                 int status = status_item->valueint;
                 const char *msg = (msg_item && cJSON_IsString(msg_item)) ? msg_item->valuestring : "";
+                cJSON *response_data = cJSON_GetObjectItem(resp, "data");
+                cJSON *token_item = response_data ?
+                                    cJSON_GetObjectItem(response_data, "token") : NULL;
+
+                if (status >= 200 && status < 300 &&
+                    token_item && cJSON_IsString(token_item) &&
+                    strlen(token_item->valuestring) < sizeof(s_auth_token)) {
+                    pthread_mutex_lock(&s_token_mutex);
+                    strcpy(s_auth_token, token_item->valuestring);
+                    pthread_mutex_unlock(&s_token_mutex);
+                } else if (status >= 200 && status < 300 &&
+                           strcmp(msg, "Dang xuat thanh cong") == 0) {
+                    pthread_mutex_lock(&s_token_mutex);
+                    s_auth_token[0] = '\0';
+                    pthread_mutex_unlock(&s_token_mutex);
+                }
 
                 char status_buf[512];
                 if (status >= 200 && status < 300) {
