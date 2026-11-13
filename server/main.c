@@ -46,27 +46,16 @@ static void init_game_world(void) {
 
     g_game_state.is_running = 0;
     g_game_state.team_count = 0;
+    g_game_state.start_time = 0;
+    g_game_state.end_time = 0;
 
-    // Khởi tạo 6 bãi khai thác tài nguyên
-    ResourceType types[6] = {
-        RES_WOOD, RES_STONE, RES_IRON,
-        RES_WOOD, RES_STONE, RES_IRON
-    };
-
-    for (int i = 0; i < 6; i++) {
-        g_game_state.mines[i].node_id = i + 1;
-        g_game_state.mines[i].team_id_owner = -1;
-        g_game_state.mines[i].is_locked = 0;
-        g_game_state.mines[i].unlock_at = 0;
-        g_game_state.mines[i].resource_type = types[i];
-    }
-
-    // Khởi tạo 3 lâu đài trung lập ban đầu
-    for (int i = 0; i < 3; i++) {
+    /* Bãi khai thác được cấp riêng cho từng đội khi START_GAME (TV3). */
+    for (int i = 0; i < CASTLE_COUNT; i++) {
         g_game_state.castles[i].castle_id = i + 1;
-        g_game_state.castles[i].owner_team_id = -1; // Chưa đội nào chiếm
+        g_game_state.castles[i].owner_team_id = -1;
         g_game_state.castles[i].def_total = 0;
         g_game_state.castles[i].def_layer_count = 0;
+        g_game_state.castles[i].active_question_id = -1;
     }
 }
 

@@ -13,10 +13,16 @@
 /** Start the game (all teams must be ready). */
 void handle_start_game(ClientSession *session, cJSON *data);
 
-/** Retrieve a trivia question for resource mining. */
+/**
+ * Mine question when data.scope is "mine".
+ * Forwards scope "castle" to TV4 (handle_castle_question).
+ */
 void handle_get_question(ClientSession *session, cJSON *data);
 
-/** Submit an answer to a trivia question. */
+/**
+ * Grade a mine answer when data.scope is "mine".
+ * Forwards scope "castle" to TV4 (handle_castle_answer).
+ */
 void handle_submit_answer(ClientSession *session, cJSON *data);
 
 /** Buy an item from the shop using team resources. */
@@ -26,8 +32,9 @@ void handle_buy_item(ClientSession *session, cJSON *data);
 void handle_get_resources(ClientSession *session, cJSON *data);
 
 /**
- * Background ticker thread — runs every TICK_INTERVAL_SEC seconds and credits
- * resources to teams that own mine nodes.
+ * Background ticker. Every TICK_INTERVAL_SEC, if a match is running:
+ * credit private mine yields and 5 gold per owned castle, or end the match
+ * once end_time is reached and broadcast MATCH_RESULT.
  * @param arg unused (pass NULL)
  */
 void *ticker_thread_func(void *arg);

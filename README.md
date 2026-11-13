@@ -107,6 +107,8 @@ make clean
 
 ## Giao thức
 
+Field từng lệnh tài nguyên, payload và biến nằm ở `API.md`. Luật chơi nằm ở `BUSINESS.md`. Kế hoạch theo từng tiêu chí nằm ở `WORK_PLAN.md`.
+
 Client gửi lên server JSON 1 dòng kết thúc bằng `\r\n`:
 
 ```json

@@ -22,4 +22,16 @@ void handle_attack_castle(ClientSession *session, cJSON *data);
 /** Finalise castle occupation after a successful attack. */
 void handle_occupy_castle(ClientSession *session, cJSON *data);
 
+/**
+ * TV3 calls this inside START_GAME while holding state_mutex,
+ * after castles have been reset to neutral. Assigns the opening question.
+ */
+void combat_prepare_castles(void);
+
+/** Castle branch of GET_QUESTION (scope = "castle"). */
+void handle_castle_question(ClientSession *session, cJSON *data);
+
+/** Castle branch of SUBMIT_ANSWER (scope = "castle"). */
+void handle_castle_answer(ClientSession *session, cJSON *data);
+
 #endif /* COMBAT_H */
