@@ -40,4 +40,7 @@ void handle_leave_team(ClientSession *session, cJSON *data);
 /** Leader kicks a member from the team. */
 void handle_kick_member(ClientSession *session, cJSON *data);
 
+/** A team member updates their own ready state. */
+void handle_toggle_ready(ClientSession *session, cJSON *data);
+
 #endif /* TEAM_H */
