@@ -28,13 +28,16 @@ static CommandRoute s_routes[] = {
 
     /* ---- TV2: Quản lý Đội & Sảnh chờ ---- */
     { CMD_CREATE_TEAM,     handle_create_team,     1, 0, 0 },
+    { CMD_DISBAND_TEAM,    handle_disband_team,    1, 1, 0 },
     { CMD_INVITE_PLAYER,   handle_invite_player,   1, 1, 0 }, /* Chỉ Leader được mời */
     { CMD_REQUEST_JOIN,    handle_request_join,    1, 0, 0 },
     { CMD_APPROVE_JOIN,    handle_approve_join,    1, 1, 0 }, /* Chỉ Leader được duyệt */
+    { CMD_RESPOND_INVITE,  handle_respond_invite,  1, 0, 0 },
     { CMD_LEAVE_TEAM,      handle_leave_team,      1, 0, 0 },
     { CMD_KICK_MEMBER,     handle_kick_member,     1, 1, 0 }, /* Chỉ Leader được kick */
     { CMD_LIST_TEAMS,      handle_list_teams,      1, 0, 0 },
     { CMD_LIST_MEMBERS,    handle_list_members,    1, 0, 0 },
+    { CMD_TOGGLE_READY,    handle_toggle_ready,    1, 0, 0 },
 
     /* ---- TV3: Vòng đời trận đấu & Kinh tế mỏ ---- */
     { CMD_START_GAME,      handle_start_game,      1, 1, 0 }, /* Chỉ Leader phát lệnh Start */
