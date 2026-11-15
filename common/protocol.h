@@ -13,7 +13,7 @@
 #define MAX_CLIENTS           64
 #define BUFFER_SIZE           8192
 #define TOKEN_LEN             37    /* UUID4 string: 36 chars + '\0' */
-#define MAX_TEAMS             10
+#define MAX_TEAMS             8
 #define MAX_MEMBERS_PER_TEAM  3
 #define TICK_INTERVAL_SEC     30
 #define GAME_DURATION_SEC     (4 * 3600)
@@ -88,6 +88,9 @@ typedef struct {
 #define CMD_ATTACK_CASTLE   "ATTACK_CASTLE"
 #define CMD_EQUIP_DEFENSE   "EQUIP_DEFENSE"
 #define CMD_GET_CASTLE_INFO "GET_CASTLE_INFO"
+#define CMD_DISBAND_TEAM    "DISBAND_TEAM"
+#define CMD_RESPOND_INVITE  "RESPOND_INVITE"
+#define CMD_TOGGLE_READY    "TOGGLE_READY"
 
 // ---------------------------------------------------------------------------
 // Server-to-client broadcast event names
@@ -97,5 +100,7 @@ typedef struct {
 #define EVENT_CASTLE_OCCUPIED "CASTLE_OCCUPIED"
 #define EVENT_TEAM_INVITE     "TEAM_INVITE"
 #define EVENT_MATCH_RESULT    "MATCH_RESULT"
+#define EVENT_JOIN_REQUEST    "JOIN_REQUEST"
+#define EVENT_TEAM_UPDATE     "TEAM_UPDATE"
 
 #endif /* PROTOCOL_H */
