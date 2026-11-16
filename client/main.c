@@ -22,7 +22,15 @@ static void print_help(void) {
     printf("  %slogout%s                   : Dang xuat khoi phien hien tai\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %steam_create <name>%s       : Tao doi moi (tro thanh Leader)\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %steam_list%s                : Xem danh sach cac doi trong phong cho\n", ANSI_YELLOW, ANSI_RESET);
+    printf("  %steam_members [team_id]%s   : Xem thanh vien trong doi\n", ANSI_YELLOW, ANSI_RESET);
+    printf("  %steam_join <team_id>%s      : Gui yeu cau vao doi\n", ANSI_YELLOW, ANSI_RESET);
+    printf("  %steam_approve <id> <yes|no>%s : Duyet/tuchoi yeu cau tham gia\n", ANSI_YELLOW, ANSI_RESET);
+    printf("  %steam_invite <user>%s       : (Leader) Moi nguoi choi\n", ANSI_YELLOW, ANSI_RESET);
+    printf("  %sinvite_respond <id> <yes|no>%s : Chap nhan/tu choi loi moi\n", ANSI_YELLOW, ANSI_RESET);
+    printf("  %steam_leave%s               : Roi doi hien tai\n", ANSI_YELLOW, ANSI_RESET);
+    printf("  %steam_disband%s             : (Leader) Giai tan doi\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %steam_kick <user>%s         : (Leader) Duoi thanh vien khoi doi\n", ANSI_YELLOW, ANSI_RESET);
+    printf("  %sready <on|off>%s           : Bat/tat trang thai san sang\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %sstart%s                    : (Leader) Bat dau tran dau 4 tieng\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %smines%s                    : Xem cau hoi mo va khai thac tai nguyen\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %sshop <item> <sl>%s         : Mua vu khi / tuong phong thu\n", ANSI_YELLOW, ANSI_RESET);
@@ -128,6 +136,66 @@ int main(int argc, char *argv[]) {
             cJSON_AddStringToObject(data, "team_name", arg1);
         } else if (strcmp(cmd, "team_list") == 0) {
             cJSON_AddStringToObject(json, "cmd", CMD_LIST_TEAMS);
+        } else if (strcmp(cmd, "team_members") == 0) {
+            cJSON_AddStringToObject(json, "cmd", CMD_LIST_MEMBERS);
+            if (tokens >= 2) {
+                char *end = NULL;
+                long team_id = strtol(arg1, &end, 10);
+                if (!end || *end != '\0' || team_id <= 0 || team_id > 2147483647L) {
+                    printf(ANSI_YELLOW "team_id phai la so nguyen duong\n" ANSI_RESET);
+                    cJSON_Delete(json);
+                    continue;
+                }
+                cJSON_AddNumberToObject(data, "team_id", (int)team_id);
+            }
+        } else if (strcmp(cmd, "team_join") == 0) {
+            if (tokens < 2) {
+                printf(ANSI_YELLOW "Cu phap: team_join <team_id>\n" ANSI_RESET);
+                cJSON_Delete(json);
+                continue;
+            }
+            char *end = NULL;
+            long team_id = strtol(arg1, &end, 10);
+            if (!end || *end != '\0' || team_id <= 0 || team_id > 2147483647L) {
+                printf(ANSI_YELLOW "team_id phai la so nguyen duong\n" ANSI_RESET);
+                cJSON_Delete(json);
+                continue;
+            }
+            cJSON_AddStringToObject(json, "cmd", CMD_REQUEST_JOIN);
+            cJSON_AddNumberToObject(data, "team_id", (int)team_id);
+        } else if (strcmp(cmd, "team_approve") == 0 || strcmp(cmd, "invite_respond") == 0) {
+            if (tokens < 3 || (strcmp(arg2, "yes") != 0 && strcmp(arg2, "no") != 0)) {
+                printf(ANSI_YELLOW "Cu phap: %s <id> <yes|no>\n" ANSI_RESET, cmd);
+                cJSON_Delete(json);
+                continue;
+            }
+            char *end = NULL;
+            long action_id = strtol(arg1, &end, 10);
+            if (!end || *end != '\0' || action_id <= 0 || action_id > 2147483647L) {
+                printf(ANSI_YELLOW "id phai la so nguyen duong\n" ANSI_RESET);
+                cJSON_Delete(json);
+                continue;
+            }
+            if (strcmp(cmd, "team_approve") == 0) {
+                cJSON_AddStringToObject(json, "cmd", CMD_APPROVE_JOIN);
+                cJSON_AddNumberToObject(data, "request_id", (int)action_id);
+            } else {
+                cJSON_AddStringToObject(json, "cmd", CMD_RESPOND_INVITE);
+                cJSON_AddNumberToObject(data, "invite_id", (int)action_id);
+            }
+            cJSON_AddBoolToObject(data, "accept", strcmp(arg2, "yes") == 0);
+        } else if (strcmp(cmd, "team_invite") == 0) {
+            if (tokens < 2) {
+                printf(ANSI_YELLOW "Cu phap: team_invite <username>\n" ANSI_RESET);
+                cJSON_Delete(json);
+                continue;
+            }
+            cJSON_AddStringToObject(json, "cmd", CMD_INVITE_PLAYER);
+            cJSON_AddStringToObject(data, "username", arg1);
+        } else if (strcmp(cmd, "team_leave") == 0) {
+            cJSON_AddStringToObject(json, "cmd", CMD_LEAVE_TEAM);
+        } else if (strcmp(cmd, "team_disband") == 0) {
+            cJSON_AddStringToObject(json, "cmd", CMD_DISBAND_TEAM);
         } else if (strcmp(cmd, "team_kick") == 0) {
             if (tokens < 2) {
                 printf(ANSI_YELLOW "Cu phap: team_kick <username>\n" ANSI_RESET);
@@ -136,6 +204,14 @@ int main(int argc, char *argv[]) {
             }
             cJSON_AddStringToObject(json, "cmd", CMD_KICK_MEMBER);
             cJSON_AddStringToObject(data, "target", arg1);
+        } else if (strcmp(cmd, "ready") == 0) {
+            if (tokens < 2 || (strcmp(arg1, "on") != 0 && strcmp(arg1, "off") != 0)) {
+                printf(ANSI_YELLOW "Cu phap: ready <on|off>\n" ANSI_RESET);
+                cJSON_Delete(json);
+                continue;
+            }
+            cJSON_AddStringToObject(json, "cmd", CMD_TOGGLE_READY);
+            cJSON_AddBoolToObject(data, "ready", strcmp(arg1, "on") == 0);
         } else if (strcmp(cmd, "start") == 0) {
             cJSON_AddStringToObject(json, "cmd", CMD_START_GAME);
         } else if (strcmp(cmd, "resources") == 0) {
