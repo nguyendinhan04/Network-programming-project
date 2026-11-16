@@ -1,0 +1,8 @@
+CompileFlags:
+  Add:
+    - -xc
+    - -std=c11
+    - -Icommon
+    - -Iserver
+    - -Iclient
+    - -I/opt/homebrew/include

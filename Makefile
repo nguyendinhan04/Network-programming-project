@@ -8,6 +8,23 @@ CC      = gcc
 CFLAGS  = -Wall -Wextra -pthread -g -Icommon -Iserver -Iclient
 LIBS    = -lsqlite3 -lpthread
 
+# Raylib is linked into the client only. The server does not use it.
+UNAME_S := $(shell uname -s)
+ifeq ($(UNAME_S),Darwin)
+  RAYLIB_PREFIX := $(shell brew --prefix raylib 2>/dev/null)
+  ifeq ($(RAYLIB_PREFIX),)
+    RAYLIB_PREFIX := /opt/homebrew
+  endif
+  RAYLIB_CFLAGS := -I$(RAYLIB_PREFIX)/include
+  RAYLIB_LIBS   := -L$(RAYLIB_PREFIX)/lib -lraylib -framework OpenGL -framework Cocoa -framework IOKit -framework CoreVideo
+else
+  RAYLIB_CFLAGS := $(shell pkg-config --cflags raylib 2>/dev/null)
+  RAYLIB_LIBS   := $(shell pkg-config --libs raylib 2>/dev/null)
+  ifeq ($(strip $(RAYLIB_LIBS)),)
+    RAYLIB_LIBS := -lraylib -lGL -lm -ldl -lrt -lX11
+  endif
+endif
+
 BIN_DIR   = bin
 SRV_BIN   = $(BIN_DIR)/server
 CLI_BIN   = $(BIN_DIR)/client
@@ -30,12 +47,20 @@ SRV_SRCS = server/main.c \
 CLI_SRCS = client/main.c \
            client/net_client.c \
            client/terminal_ui.c \
+           client/ui/view.c \
+           client/ui/widgets.c \
+           client/ui/ui.c \
+           client/ui/screen_login.c \
+           client/ui/screen_lobby.c \
+           client/ui/screen_game.c \
            common/ring_buffer.c \
            common/logger.c \
            common/cJSON.c
 
 SRV_OBJS = $(SRV_SRCS:.c=.o)
 CLI_OBJS = $(CLI_SRCS:.c=.o)
+
+$(CLI_OBJS): CFLAGS += $(RAYLIB_CFLAGS)
 
 .PHONY: all server client clean test_rb test_logger test_db test_session test_router
 
@@ -46,7 +71,7 @@ server: $(BIN_DIR) $(SRV_OBJS)
 	@echo ">>> Server built: $(SRV_BIN)"
 
 client: $(BIN_DIR) $(CLI_OBJS)
-	$(CC) $(CFLAGS) -o $(CLI_BIN) $(CLI_OBJS) $(LIBS)
+	$(CC) $(CFLAGS) -o $(CLI_BIN) $(CLI_OBJS) $(LIBS) $(RAYLIB_LIBS)
 	@echo ">>> Client built: $(CLI_BIN)"
 
 test_rb: $(BIN_DIR) common/ring_buffer.c tests/test_ring_buffer.c
