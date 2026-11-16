@@ -45,9 +45,9 @@ Sản lượng mỗi 30 giây:
 | Gỗ | Bãi của đội đang đặt mục tiêu gỗ và không bị khóa | 30 |
 | Đá | Cùng vậy, mục tiêu đá | 15 |
 | Sắt | Cùng vậy, mục tiêu sắt | 5 |
-| Vàng | Đội đang là chủ lâu đài tại thời điểm tick | 5 / lâu đài |
+| Vàng | Lâu đài đang có chủ, tính từ lúc đội đó chiếm thành | 5 / lâu đài |
 
-Tick không cộng bù số giây lẻ. Đổi mục tiêu hoặc đổi chủ giữa hai mốc thì mốc sau mới tính theo trạng thái mới.
+Mỗi bãi và mỗi lâu đài có mốc riêng. Lần cộng đầu là 30 giây sau khi bắt đầu hoặc đổi loại. Vòng quét mỗi giây chỉ cộng một suất khi đến mốc, rồi hẹn mốc mới. Quét bị trễ không cộng bù các suất đã lỡ.
 
 Một đội có 3 người nên có tối đa 3 bãi đang ra tài nguyên. Ba bãi còn lại là bãi dự phòng khi bãi đang đào bị khóa. Trần mỗi 30 giây của một đội là 3 bãi (tùy loại đang chọn) cộng tối đa 15 vàng nếu giữ cả 3 lâu đài.
 
@@ -67,13 +67,13 @@ Ngân hàng lâu đài là một bộ khác, nhiều câu hơn, và được rú
 
 1. Người chơi chọn một bãi chưa có ai trong đội khai thác và chưa bị khóa.
 2. Chọn một loại (gỗ, đá hoặc sắt) và trả lời câu của loại đó trên bãi đó.
-3. Đúng: bãi đặt mục tiêu đúng loại đó. Các mốc 30 giây tiếp theo cộng sản lượng tương ứng cho **đội**.
+3. Đúng: bãi đặt mục tiêu đúng loại đó. Suất đầu cộng sau 30 giây, rồi cứ 30 giây một suất cho **đội**.
 4. Người đó đang gắn với bãi này. Không được mở thêm bãi thứ hai khi bãi này còn đang khai thác.
 5. Một bãi không ra hai loại cùng lúc. Không có chuyện giữ cả gỗ lẫn sắt trên cùng một bãi.
 
 Đang ra gỗ mà muốn sang sắt: trả lời câu sắt của chính bãi đó.
 
-- Đúng: mục tiêu đổi sang sắt. Gỗ ngừng từ tick tiếp theo, sắt bắt đầu từ tick đó.
+- Đúng: mục tiêu đổi sang sắt ngay. Gỗ dừng ngay. Sắt được cộng lần đầu sau 30 giây. Nộp lại đúng câu sắt khi bãi đang ra sắt thì không đặt lại mốc.
 - Sai: bãi bị khóa 2 phút (mục 3.3).
 
 ### 3.3. Trả lời sai
@@ -109,7 +109,7 @@ Nhiều đội được cầm cùng câu hỏi hiện tại và nộp đáp án 
 5. Sai: không chiếm, không đổi câu, không khóa người chơi. Đội khác vẫn đang đua trên cùng câu đó.
 6. Chủ hiện tại không nộp câu của lâu đài mình đang giữ.
 
-Vàng 5 đơn vị / 30 giây / lâu đài tính cho đội đang giữ tại mỗi tick.
+Vàng 5 đơn vị / 30 giây / lâu đài. Mốc đầu là 30 giây sau lúc chiếm thành. Đổi chủ thì chủ cũ mất lịch, chủ mới có mốc mới.
 
 ### 4.2. Khoảng trống trước khi có tường
 
@@ -214,7 +214,7 @@ START_GAME (đội trưởng)
         └─ ATTACK_CASTLE phá từng lớp ngoài vào trong, rồi mới đua câu
         │
         ▼
-Tick mỗi 30 giây: RESOURCE_TICK (mỏ + 5 vàng / lâu đài đang giữ)
+Quét mỗi giây, cộng khi đến mốc riêng của bãi hoặc lâu đài: RESOURCE_TICK
         │
         ▼
 now >= end_time → is_running = 0 → MATCH_RESULT
@@ -237,7 +237,7 @@ Năm lệnh đã gắn trong `server/router.c`: `START_GAME`, `GET_QUESTION`, `S
 
 - `START_GAME`: mọi đội có người đều `is_ready` (TV2 gán cờ này). Cấp 6 bãi trống mỗi đội, nạp 18 câu mỏ, reset kho, 3 lâu đài trung lập, gọi TV4 gắn câu đầu, broadcast `GAME_STARTED`.
 - `GET_QUESTION` / `SUBMIT_ANSWER` với `scope = "mine"`. Đúng thì đặt mục tiêu. Sai thì `unlock_at = now + 120`, gỡ người khỏi bãi, broadcast `MINE_UPDATE` trong đội. `scope = "castle"` chuyển cho TV4.
-- Tick 30 giây: cộng sản lượng bãi đang có mục tiêu và không khóa, cộng 5 vàng mỗi lâu đài có chủ, broadcast `RESOURCE_TICK`.
+- Quét mỗi giây: bãi đến `next_yield_at` thì cộng một suất và hẹn lại 30 giây. Lâu đài đến `next_gold_at` thì cộng 5 vàng. Có suất thì broadcast `RESOURCE_TICK`.
 - `BUY_ITEM` theo bảng giá mục 4.3 và 4.4, cộng `stock`. Lệnh mua không bị chặn bởi trạng thái đang đào hay đang đánh.
 - `GET_RESOURCES`: tài nguyên mọi đội; `stock` và 6 bãi chỉ của đội người hỏi.
 - Hết 4 giờ: `is_running = 0`, broadcast `MATCH_RESULT` theo mục 6.
@@ -281,7 +281,7 @@ Năm lệnh đã gắn trong `server/router.c`: `START_GAME`, `GET_QUESTION`, `S
 | Ai bắt đầu trận | Đội trưởng, khi mọi đội tham chiến đã sẵn sàng |
 | Thắng sớm | Không có |
 | Hạng | Vàng, rồi sắt, rồi đá, rồi gỗ. Hòa cả bốn thì đồng hạng |
-| Thời điểm cộng tài nguyên | Tick 30 giây tiếp theo, theo trạng thái tại tick |
+| Thời điểm cộng tài nguyên | 30 giây sau khi mở bãi, đổi loại, hoặc chiếm thành. Đúng lại cùng loại thì giữ mốc cũ |
 
 ---
 

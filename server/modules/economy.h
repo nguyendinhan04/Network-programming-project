@@ -32,11 +32,19 @@ void handle_buy_item(ClientSession *session, cJSON *data);
 void handle_get_resources(ClientSession *session, cJSON *data);
 
 /**
- * Background ticker. Every TICK_INTERVAL_SEC, if a match is running:
- * credit private mine yields and 5 gold per owned castle, or end the match
- * once end_time is reached and broadcast MATCH_RESULT.
+ * Background ticker. Wakes every TICK_SCAN_SEC and credits a mine or castle
+ * only when its own next_* time is due. One late scan pays a single portion
+ * and moves that deadline to now + TICK_INTERVAL_SEC.
  * @param arg unused (pass NULL)
  */
 void *ticker_thread_func(void *arg);
+
+/**
+ * Call while holding state_mutex when a castle changes hands.
+ * castle_id is 1..CASTLE_COUNT. new_owner < 0 releases it and clears gold.
+ * A different owner schedules the first gold at now + TICK_INTERVAL_SEC.
+ * The same owner keeps the existing schedule.
+ */
+void economy_on_castle_owner(int castle_id, int new_owner);
 
 #endif /* ECONOMY_H */

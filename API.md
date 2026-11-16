@@ -49,6 +49,7 @@ Router chặn trước khi vào handler:
 
 | Tên | Giá trị |
 |---|---:|
+| `TICK_SCAN_SEC` | 1 |
 | `TICK_INTERVAL_SEC` | 30 |
 | `GAME_DURATION_SEC` | 14400 |
 | `MINE_COUNT` | 6 |
@@ -58,7 +59,7 @@ Router chặn trước khi vào handler:
 | `MAX_TEAMS` | 10 |
 | `MAX_MEMBERS_PER_TEAM` | 3 |
 
-Sản lượng tính ở mốc tick kế tiếp, theo trạng thái đúng lúc tick. Không cộng bù số giây lẻ.
+Một luồng quét mỗi giây. Mỗi bãi và mỗi lâu đài tự giữ mốc cộng kế tiếp. Đúng hạn thì cộng một suất rồi đặt mốc mới là `now + 30`. Vòng quét bị trễ vẫn chỉ cộng một suất, không cộng bù các suất đã lỡ.
 
 ---
 
@@ -87,6 +88,7 @@ Sản lượng tính ở mốc tick kế tiếp, theo trạng thái đúng lúc 
 | `has_target` | 1 thì bãi đang ra `target` |
 | `target` | `RES_WOOD`, `RES_STONE` hoặc `RES_IRON`. Chỉ có nghĩa khi `has_target == 1` |
 | `unlock_at` | 0 là không khóa. Lớn hơn `now` thì bãi bị khóa đến thời điểm đó |
+| `next_yield_at` | 0 là chưa hẹn. Khác 0 là thời điểm cộng suất kế tiếp |
 
 `GameState`
 
@@ -95,7 +97,9 @@ Sản lượng tính ở mốc tick kế tiếp, theo trạng thái đúng lúc 
 | `is_running` | 1 khi trận đang diễn ra. Hết giờ thì về 0 và router từ chối lệnh chơi |
 | `start_time`, `end_time` | Unix time. `end_time = start_time + 14400` |
 | `castles[3].castle_id` | 1..3 |
-| `castles[3].owner_team_id` | −1 là trung lập. TV4 ghi id đội. Tick đọc để cộng 5 vàng |
+| `castles[3].owner_team_id` | −1 là trung lập. TV4 đổi chủ qua `economy_on_castle_owner` |
+| `castles[3].gold_owner_id` | Đội mà lịch vàng đang tính cho. −1 là không có lịch |
+| `castles[3].next_gold_at` | 0 là chưa hẹn. Khác 0 là thời điểm cộng 5 vàng kế tiếp |
 | `castles[3].def_total`, `def_layers`, `def_layer_count` | TV4 |
 | `castles[3].active_question_id` | TV4. Lúc start được gán tạm 1, 2, 3 |
 
@@ -114,8 +118,9 @@ Trạng thái một bãi trên dây là chuỗi:
 ## Logic đang chạy
 
 - Mỗi người chỉ giữ một bãi đang `active`. Xin câu hoặc nộp đáp án ở bãi khác thì 409.
-- Một bãi chỉ ra một loại. Nộp đúng câu loại mới trên cùng bãi thì đổi `target`. Loại cũ ngừng từ tick sau.
-- Sai: `has_target = 0`, `miner_idx = -1`, `unlock_at = now + 120`. Bãi đó không sinh tài nguyên. Người đó được đào bãi trống khác. Người còn lại không bị khóa.
+- Một bãi chỉ ra một loại. Nộp đúng câu loại mới thì đổi `target` ngay và đặt `next_yield_at = now + 30`. Loại cũ dừng ngay, loại mới được cộng lần đầu sau 30 giây.
+- Nộp lại đúng cùng loại trên bãi đang chạy thì giữ nguyên `next_yield_at`.
+- Sai: `has_target = 0`, `miner_idx = -1`, `next_yield_at = 0`, `unlock_at = now + 120`. Hết khóa bãi vẫn trống cho đến câu đúng mới.
 - Mua, xem tài nguyên và đào không chặn nhau. Không có cờ "đang bận".
 - 18 câu mỏ dùng chung, khóa `(site_id, resource)`. Server nạp `questions.json` nếu đủ 18 câu phủ 6 bãi × gỗ/đá/sắt. File hỏng thì dùng bộ câu nhúng trong `economy.c`. Đáp án không bao giờ gửi xuống client.
 - `scope` là `castle` thì `GET_QUESTION` và `SUBMIT_ANSWER` gọi `handle_castle_question` / `handle_castle_answer`. Hai hàm đó hiện trả 500.
@@ -217,7 +222,7 @@ Status 200, `msg` là `OK`:
 
 Cùng điều kiện vào bãi với `GET_QUESTION`.
 
-Đúng thì ghi `has_target = 1`, `target` đúng loại trong `question_id`, `miner_idx` của người nộp, `unlock_at = 0`. Status 200, `msg` là `Dung`:
+Đúng thì ghi `has_target = 1`, `target`, `miner_idx`, `unlock_at = 0`. Bãi mới hoặc đổi loại thì `next_yield_at = now + 30`. Đúng lại cùng loại thì không đụng mốc đó. Status 200, `msg` là `Dung`:
 
 ```json
 {"correct": 1, "site_id": 1, "resource": "wood", "yield_per_tick": 30}
@@ -225,7 +230,7 @@ Cùng điều kiện vào bãi với `GET_QUESTION`.
 
 `yield_per_tick` là 30, 15 hoặc 5 tùy `wood`, `stone`, `iron`.
 
-Sai thì ghi `has_target = 0`, `miner_idx = -1`, `unlock_at = now + 120`. Status vẫn 200, `msg` là `Sai`:
+Sai thì ghi `has_target = 0`, `miner_idx = -1`, `next_yield_at = 0`, `unlock_at = now + 120`. Status vẫn 200, `msg` là `Sai`:
 
 ```json
 {"correct": 0, "site_id": 1, "locked_sec": 120, "unlock_at": 1762800120}
@@ -339,11 +344,11 @@ Status 200, `msg` là `OK`:
 
 ## RESOURCE_TICK
 
-Không có lệnh client. `ticker_thread_func` ngủ 30 giây rồi mới xét. Chu kỳ tính từ lúc server bật, không căn theo `start_time`.
+Không có lệnh client. `ticker_thread_func` ngủ 1 giây rồi quét. Không có luồng riêng cho từng bãi.
 
-Chỉ chạy khi `is_running == 1` và `now < end_time`.
+Chỉ chạy khi `is_running == 1` và `now < end_time`. Không có suất nào đến hạn thì không gửi event.
 
-Với mỗi bãi của mỗi đội: `has_target == 1` và `unlock_at <= now` thì cộng 30, 15 hoặc 5. Với mỗi lâu đài `owner_team_id >= 0` thì cộng 5 vàng cho đội đó. `broadcast_all`.
+Bãi được cộng khi `has_target == 1`, `next_yield_at != 0` và `now >= next_yield_at`. Cộng đúng một suất 30 / 15 / 5 rồi đặt `next_yield_at = now + 30`. Lâu đài được cộng 5 vàng khi `now >= next_gold_at`. Mốc vàng bắt đầu lúc `economy_on_castle_owner` đổi chủ: lần đầu là 30 giây sau thời điểm cướp thành. Cùng chủ thì không đặt lại mốc. Mất thành thì `next_gold_at = 0`.
 
 ```json
 {
@@ -399,5 +404,5 @@ Hạng chỉ các đội `member_count > 0`. So vàng, rồi sắt, rồi đá, 
 
 - TV2 gán `Team.team_id` và `session->team_id` bằng cùng một số. Tìm đội ưu tiên đúng `team_id`. Nếu không thấy, server dùng số đó như chỉ số mảng `teams[]`.
 - TV2 gán `is_ready` trước khi đội trưởng gọi `START_GAME`. Username trong `members[]` phải đúng user đang nộp câu, nếu không server trả `Ban khong thuoc doi nay`.
-- TV4 khi chiếm thành ghi `owner_team_id` bằng `Team.team_id` mà tick đang tìm. Gắn tường và bắn thì trừ `Team.stock[]`.
+- TV4 khi đổi chủ thành gọi `economy_on_castle_owner(castle_id, team_id)` trong lúc đang giữ `state_mutex`. `castle_id` là 1..3. Trả thành về trung lập thì gọi với `-1`. Gắn tường và bắn thì trừ `Team.stock[]`.
 - TV4 thay thân `combat_prepare_castles`, `handle_castle_question`, `handle_castle_answer`.

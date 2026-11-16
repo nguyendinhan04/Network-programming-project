@@ -21,6 +21,7 @@ typedef struct {
     int          has_target;   /* 1 = producing `target` */
     ResourceType target;       /* valid only when has_target == 1 */
     time_t       unlock_at;    /* 0 = not locked; > now = locked until then */
+    time_t       next_yield_at;/* 0 = no credit scheduled; else credit once at this time */
 } TeamMine;
 
 // ---------------------------------------------------------------------------
@@ -45,6 +46,8 @@ typedef struct {
     DefLayer def_layers[MAX_DEF_LAYERS];
     int      def_layer_count;
     int      active_question_id; /* TV4: current castle question, -1 if unset */
+    int      gold_owner_id;      /* owner the gold schedule belongs to, -1 if none */
+    time_t   next_gold_at;       /* 0 = no gold scheduled; else first/next credit */
 } Castle;
 
 // ---------------------------------------------------------------------------
