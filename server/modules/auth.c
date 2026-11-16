@@ -115,8 +115,9 @@ void handle_logout(ClientSession *session, cJSON *data) {
     (void)data;
     if (!session) return;
 
-    if (session->state == STATE_UNAUTHENTICATED) {
-        send_response(session, STATUS_BAD_REQUEST, "Chua dang nhap", NULL);
+    if (session->state == STATE_UNAUTHENTICATED || session->token[0] == '\0' ||
+        session_find_by_token(session->token) != session) {
+        send_response(session, STATUS_UNAUTHORIZED, "Phien dang nhap khong hop le", NULL);
         return;
     }
 
