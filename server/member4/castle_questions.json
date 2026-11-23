@@ -1,0 +1,12 @@
+{
+  "castles": [
+    {"prompt": "What is 17 + 25?", "choices": ["32", "41", "42", "43"], "answer": 2},
+    {"prompt": "What is 56 - 19?", "choices": ["37", "35", "39", "45"], "answer": 0},
+    {"prompt": "What is 7 x 8?", "choices": ["48", "54", "64", "56"], "answer": 3},
+    {"prompt": "What is 72 divided by 9?", "choices": ["7", "8", "9", "6"], "answer": 1},
+    {"prompt": "What is 25% of 80?", "choices": ["15", "25", "20", "30"], "answer": 2},
+    {"prompt": "What is half of 18?", "choices": ["9", "8", "10", "12"], "answer": 0},
+    {"prompt": "What is 6 + 3 x 4?", "choices": ["36", "24", "15", "18"], "answer": 3},
+    {"prompt": "What is the perimeter of a square with sides of 5 cm?", "choices": ["10 cm", "20 cm", "25 cm", "15 cm"], "answer": 1}
+  ]
+}
