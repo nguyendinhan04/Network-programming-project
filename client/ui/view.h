@@ -1,0 +1,108 @@
+// =============================================================================
+// File   : client/ui/view.h
+// Purpose: Thread-safe snapshot the Raylib UI reads. The receiver thread
+//          writes it. The window thread copies it once per frame and draws
+//          the copy. Nothing in here sends bytes on the socket.
+// =============================================================================
+
+#ifndef UI_VIEW_H
+#define UI_VIEW_H
+
+#include "../../common/cJSON.h"
+#include "../../common/protocol.h"
+#include <time.h>
+
+#define TOAST_INFO     0
+#define TOAST_ERROR    1
+#define TOAST_UNWIRED  2
+
+typedef enum {
+    SCREEN_LOGIN = 0,
+    SCREEN_LOBBY,
+    SCREEN_GAME
+} ScreenId;
+
+typedef struct {
+    int  team_id;
+    char team_name[32];
+    int  wood;
+    int  stone;
+    int  iron;
+    int  gold;
+} TeamRow;
+
+typedef struct {
+    int    site_id;
+    char   state[16];
+    char   resource[16];
+    char   miner[32];
+    time_t unlock_at;
+} MineView;
+
+typedef struct {
+    int  castle_id;
+    int  owner_team_id;     /* -1 until a castle payload is applied */
+    int  def_total;
+    char owner_name[32];
+} CastleView;
+
+/*
+ * Fields named *_known stay 0 until a later change parses a real payload.
+ * Screens must print "--" / "No data" while the flag is 0, even if the
+ * numbers are zero. Zero would look like a live empty match.
+ */
+typedef struct {
+    ScreenId screen;
+    int      logged_in;
+    int      link_up;
+    char     username[32];
+    char     pending[32];       /* command name waiting for a reply, or "" */
+    char     toast[256];
+    int      toast_kind;
+
+    int my_team_id;
+    int wood;
+    int stone;
+    int iron;
+    int gold;
+    int resources_known;
+
+    TeamRow teams[MAX_TEAMS];
+    int     team_count;
+    int     teams_known;
+
+    int stock[ITEM_COUNT];
+    int stock_known;
+
+    MineView mines[MINE_COUNT];
+    int      mines_known;
+
+    CastleView castles[CASTLE_COUNT];
+    int        castles_known;
+} ClientView;
+
+void view_init(void);
+void view_copy(ClientView *out);
+
+void view_set_toast(const char *msg, int kind);
+void view_set_screen(ScreenId screen);
+void view_set_link(int up);
+
+/* Falling edge only: a live link that drops becomes a toast. */
+void view_observe_link(int up);
+
+/* Local navigation. Does not send LOGOUT. */
+void view_leave_local(void);
+
+/* Returns 0 when a command is already waiting. */
+int  view_begin_command(const char *cmd);
+void view_end_command(void);
+
+/*
+ * Receiver-thread entry. `msg` is borrowed and must not be freed here.
+ * Does not draw. LOGIN, REGISTER, and LOGOUT are applied. Every other
+ * status and every event is marked and ignored. See UI.md.
+ */
+void view_on_message(cJSON *msg);
+
+#endif /* UI_VIEW_H */

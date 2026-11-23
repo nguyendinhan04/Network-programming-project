@@ -28,13 +28,16 @@ static CommandRoute s_routes[] = {
 
     /* ---- TV2: Quản lý Đội & Sảnh chờ ---- */
     { CMD_CREATE_TEAM,     handle_create_team,     1, 0, 0 },
+    { CMD_DISBAND_TEAM,    handle_disband_team,    1, 1, 0 },
     { CMD_INVITE_PLAYER,   handle_invite_player,   1, 1, 0 }, /* Chỉ Leader được mời */
     { CMD_REQUEST_JOIN,    handle_request_join,    1, 0, 0 },
     { CMD_APPROVE_JOIN,    handle_approve_join,    1, 1, 0 }, /* Chỉ Leader được duyệt */
+    { CMD_RESPOND_INVITE,  handle_respond_invite,  1, 0, 0 },
     { CMD_LEAVE_TEAM,      handle_leave_team,      1, 0, 0 },
     { CMD_KICK_MEMBER,     handle_kick_member,     1, 1, 0 }, /* Chỉ Leader được kick */
     { CMD_LIST_TEAMS,      handle_list_teams,      1, 0, 0 },
     { CMD_LIST_MEMBERS,    handle_list_members,    1, 0, 0 },
+    { CMD_TOGGLE_READY,    handle_toggle_ready,    1, 0, 0 },
 
     /* ---- TV3: Vòng đời trận đấu & Kinh tế mỏ ---- */
     { CMD_START_GAME,      handle_start_game,      1, 1, 0 }, /* Chỉ Leader phát lệnh Start */
@@ -95,15 +98,19 @@ void router_dispatch(ClientSession *session, cJSON *request) {
             return;
         }
 
-        // Nếu client gửi kèm token trong JSON, xác thực token có khớp với phiên không
+        // Token phải ở cấp cao nhất và phải thuộc chính session của kết nối này.
         cJSON *tok_item = cJSON_GetObjectItem(request, "token");
+        ClientSession *token_session = NULL;
         if (tok_item && cJSON_IsString(tok_item)) {
-            if (strcmp(tok_item->valuestring, session->token) != 0) {
-                log_event(LOG_WARNING, session->client_ip, session->username,
-                          "Tu choi thuc thi: Token gui kem khong khop voi phien");
-                send_response(session, STATUS_UNAUTHORIZED, "Token xac thuc khong hop le", NULL);
-                return;
-            }
+            token_session = session_find_by_token(tok_item->valuestring);
+        }
+        if (!tok_item || !cJSON_IsString(tok_item) ||
+            !token_session || token_session != session ||
+            strcmp(tok_item->valuestring, session->token) != 0) {
+            log_event(LOG_WARNING, session->client_ip, session->username,
+                      "Tu choi thuc thi: Token thieu, khong hop le hoac khong thuoc session");
+            send_response(session, STATUS_UNAUTHORIZED, "Token xac thuc khong hop le", NULL);
+            return;
         }
     }
 
@@ -144,7 +151,11 @@ void router_dispatch(ClientSession *session, cJSON *request) {
     // 5. Ghi log hành động và chuyển tiếp sang Handler tương ứng
     log_event(LOG_ACTION, session->client_ip, session->username, "EXECUTE_CMD: %s", cmd_str);
 
-    // Hỗ trợ cả 2 định dạng: payload nằm trong object "data" hoặc nằm trực tiếp tại root
+    // Payload chỉ được nhận trong object "data"; không hỗ trợ trường ở root.
     cJSON *data_payload = cJSON_GetObjectItem(request, "data");
-    matched_route->handler(session, data_payload ? data_payload : request);
+    if (!data_payload || !cJSON_IsObject(data_payload)) {
+        send_response(session, STATUS_BAD_REQUEST, "Truong 'data' phai la object", NULL);
+        return;
+    }
+    matched_route->handler(session, data_payload);
 }

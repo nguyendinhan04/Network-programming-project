@@ -11,6 +11,22 @@
 #include <pthread.h>
 #include "../common/protocol.h"
 
+#define MAX_PENDING_TEAM_ACTIONS 128
+
+typedef struct {
+    int  request_id;
+    int  team_id;
+    char username[32];
+    int  active;
+} JoinRequest;
+
+typedef struct {
+    int  invite_id;
+    int  team_id;
+    char username[32];
+    int  active;
+} TeamInvitation;
+
 // ---------------------------------------------------------------------------
 // Private mine site (one copy of 6 sites per team — not contested)
 // ---------------------------------------------------------------------------
@@ -58,6 +74,7 @@ typedef struct {
     int     team_id;
     char    team_name[32];
     char    members[MAX_MEMBERS_PER_TEAM][32]; /* usernames */
+    int     member_ready[MAX_MEMBERS_PER_TEAM];
     int     member_count;
     int     leader_idx;      /* index into members[] */
     Resources resources;
@@ -74,6 +91,11 @@ typedef struct {
     Team            teams[MAX_TEAMS];
     int             team_count;
     Castle          castles[CASTLE_COUNT];
+    JoinRequest     join_requests[MAX_PENDING_TEAM_ACTIONS];
+    TeamInvitation  invitations[MAX_PENDING_TEAM_ACTIONS];
+    int             next_team_id;
+    int             next_request_id;
+    int             next_invite_id;
     int             is_running;
     time_t          start_time;
     time_t          end_time;       /* start_time + GAME_DURATION_SEC */
