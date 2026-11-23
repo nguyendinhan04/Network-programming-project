@@ -56,6 +56,8 @@ static void init_game_world(void) {
         g_game_state.castles[i].def_total = 0;
         g_game_state.castles[i].def_layer_count = 0;
         g_game_state.castles[i].active_question_id = -1;
+        g_game_state.castles[i].gold_owner_id = -1;
+        g_game_state.castles[i].next_gold_at = 0;
     }
 }
 

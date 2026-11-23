@@ -1,7 +1,7 @@
 // =============================================================================
 // File   : server/modules/economy.c
 // Author : TV3 (Vòng đời trận đấu, Bản đồ, Khai thác mỏ & Shop)
-// Purpose: Start match, private mines, shop, 30s tick, final ranking
+// Purpose: Start match, private mines, shop, per-site yield scan, final ranking
 // =============================================================================
 
 #include "economy.h"
@@ -192,6 +192,7 @@ static void reset_team_economy(Team *team) {
         team->mines[i].has_target = 0;
         team->mines[i].target = RES_WOOD;
         team->mines[i].unlock_at = 0;
+        team->mines[i].next_yield_at = 0;
     }
 }
 
@@ -203,6 +204,8 @@ static void reset_castles(void) {
         c->def_total = 0;
         c->def_layer_count = 0;
         c->active_question_id = -1;
+        c->gold_owner_id = -1;
+        c->next_gold_at = 0;
         memset(c->def_layers, 0, sizeof(c->def_layers));
     }
     combat_prepare_castles();
@@ -679,10 +682,16 @@ void handle_submit_answer(ClientSession *session, cJSON *data) {
     int team_id = session->team_id;
 
     if (correct) {
+        /* Same resource on an already running site keeps its deadline.
+           A new site or a type change starts a fresh 30s wait. */
+        int keep_deadline = mine->has_target && mine->target == res;
         mine->has_target = 1;
         mine->target = res;
         mine->miner_idx = my_idx;
         mine->unlock_at = 0;
+        if (!keep_deadline) {
+            mine->next_yield_at = now + TICK_INTERVAL_SEC;
+        }
         if (payload) {
             cJSON_AddNumberToObject(payload, "correct", 1);
             cJSON_AddNumberToObject(payload, "site_id", site_id);
@@ -693,6 +702,7 @@ void handle_submit_answer(ClientSession *session, cJSON *data) {
         mine->has_target = 0;
         mine->miner_idx = -1;
         mine->unlock_at = now + MINE_LOCK_SEC;
+        mine->next_yield_at = 0;
         if (payload) {
             cJSON_AddNumberToObject(payload, "correct", 0);
             cJSON_AddNumberToObject(payload, "site_id", site_id);
@@ -894,12 +904,42 @@ static cJSON *finish_match(void) {
     return payload;
 }
 
-/* Caller holds state_mutex. Credits one tick and builds RESOURCE_TICK. */
+/*
+ * Align the gold deadline with the current owner.
+ * A new owner waits TICK_INTERVAL_SEC from `now`. The same owner is left alone,
+ * including when a payment is already due.
+ */
+static void schedule_castle_gold(Castle *castle, int new_owner, time_t now) {
+    if (!castle) return;
+    if (new_owner < 0) {
+        castle->next_gold_at = 0;
+        castle->gold_owner_id = -1;
+        return;
+    }
+    if (castle->gold_owner_id == new_owner && castle->next_gold_at != 0) return;
+    castle->gold_owner_id = new_owner;
+    castle->next_gold_at = now + TICK_INTERVAL_SEC;
+}
+
+void economy_on_castle_owner(int castle_id, int new_owner) {
+    if (castle_id < 1 || castle_id > CASTLE_COUNT) return;
+    Castle *castle = &g_game_state.castles[castle_id - 1];
+    castle->owner_team_id = new_owner;
+    schedule_castle_gold(castle, new_owner, time(NULL));
+}
+
+/* One due payment. A stalled scan still pays once, then jumps the deadline forward. */
+static void take_one_yield(time_t *deadline, time_t now) {
+    *deadline = now + TICK_INTERVAL_SEC;
+}
+
+/* Caller holds state_mutex. Credits sites and castles whose own deadline is due. */
 static cJSON *apply_resource_tick(time_t now) {
     int d_wood[MAX_TEAMS];
     int d_stone[MAX_TEAMS];
     int d_iron[MAX_TEAMS];
     int d_gold[MAX_TEAMS];
+    int any = 0;
     memset(d_wood, 0, sizeof(d_wood));
     memset(d_stone, 0, sizeof(d_stone));
     memset(d_iron, 0, sizeof(d_iron));
@@ -909,20 +949,30 @@ static cJSON *apply_resource_tick(time_t now) {
         Team *t = &g_game_state.teams[ti];
         for (int s = 0; s < MINE_COUNT; s++) {
             TeamMine *m = &t->mines[s];
-            if (!m->has_target || m->unlock_at > now) continue;
+            if (!m->has_target || m->next_yield_at == 0 || m->unlock_at > now) continue;
+            if (now < m->next_yield_at) continue;
             int y = yield_of(m->target);
             if (m->target == RES_WOOD) d_wood[ti] += y;
             else if (m->target == RES_STONE) d_stone[ti] += y;
             else if (m->target == RES_IRON) d_iron[ti] += y;
+            take_one_yield(&m->next_yield_at, now);
+            any = 1;
         }
     }
     for (int c = 0; c < CASTLE_COUNT; c++) {
-        int owner = g_game_state.castles[c].owner_team_id;
-        if (owner < 0) continue;
-        Team *t = find_team(owner);
+        Castle *castle = &g_game_state.castles[c];
+        schedule_castle_gold(castle, castle->owner_team_id, now);
+        if (castle->owner_team_id < 0 || castle->next_gold_at == 0) continue;
+        if (now < castle->next_gold_at) continue;
+        Team *t = find_team(castle->owner_team_id);
         int idx = team_index(t);
-        if (idx >= 0 && idx < MAX_TEAMS) d_gold[idx] += YIELD_GOLD;
+        if (idx < 0 || idx >= MAX_TEAMS) continue;
+        d_gold[idx] += YIELD_GOLD;
+        take_one_yield(&castle->next_gold_at, now);
+        any = 1;
     }
+    if (!any) return NULL;
+
     for (int ti = 0; ti < g_game_state.team_count; ti++) {
         Team *t = &g_game_state.teams[ti];
         t->resources.wood += d_wood[ti];
@@ -966,7 +1016,7 @@ static cJSON *apply_resource_tick(time_t now) {
 void *ticker_thread_func(void *arg) {
     (void)arg;
     while (1) {
-        sleep(TICK_INTERVAL_SEC);
+        sleep(TICK_SCAN_SEC);
 
         cJSON *event = NULL;
         const char *event_name = NULL;

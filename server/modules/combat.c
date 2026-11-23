@@ -31,7 +31,10 @@ void handle_attack_castle(ClientSession *session, cJSON *data) {
 }
 
 void handle_occupy_castle(ClientSession *session, cJSON *data) {
-    // TV4: Implement here
+    // TV4: Implement here.
+    // While holding state_mutex, after a successful capture call
+    // economy_on_castle_owner(castle_id, new_team_id) so gold starts
+    // from this moment. Pass -1 to clear gold when the castle is released.
     (void)session; (void)data;
 }
 
