@@ -1,0 +1,225 @@
+paths:
+  /cmd/GET_CASTLE_STATUS:
+    post:
+      tags:
+        - TV4 - Combat & Castle
+      summary: Lấy thông tin trạng thái các lâu đài (GET_CASTLE_STATUS)
+      description: |
+        Truy vấn thông tin của 3 lâu đài trên bản đồ: đội đang chiếm đóng (`owner_team_id`), các lớp giáp phòng thủ (`def_layers`), tổng điểm thủ (`def_total`).
+      operationId: getCastleStatus
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - cmd
+                - token
+              properties:
+                cmd:
+                  type: string
+                  example: "GET_CASTLE_STATUS"
+                token:
+                  type: string
+                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+      responses:
+        '200':
+          description: Trạng thái chi tiết các lâu đài
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: integer
+                    example: 200
+                  data:
+                    type: object
+                    properties:
+                      castles:
+                        type: array
+                        items:
+                          $ref: './openapi.yaml#/components/schemas/CastleInfo'
+
+  /cmd/DEFEND_CASTLE:
+    post:
+      tags:
+        - TV4 - Combat & Castle
+      summary: Gia cố phòng thủ cho lâu đài (DEFEND_CASTLE)
+      description: |
+        Đặt thêm tường từ kho đồ (`stock`) vào lâu đài mà đội đang chiếm đóng để tăng giáp bảo vệ.
+      operationId: defendCastle
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - cmd
+                - token
+                - data
+              properties:
+                cmd:
+                  type: string
+                  example: "DEFEND_CASTLE"
+                token:
+                  type: string
+                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+                data:
+                  type: object
+                  required:
+                    - castle_id
+                    - item
+                  properties:
+                    castle_id:
+                      type: integer
+                      minimum: 1
+                      maximum: 3
+                      example: 1
+                    item:
+                      type: string
+                      enum: ["fence", "wood_wall", "stone_wall", "legend_wall"]
+                      example: "wood_wall"
+      responses:
+        '200':
+          description: Gia cố giáp lâu đài thành công
+        '403':
+          description: Đội không phải là chủ sở hữu của lâu đài này
+        '409':
+          description: Trong kho đồ không còn loại tường này hoặc lâu đài đã đạt tối đa số lớp thủ
+
+  /cmd/ATTACK_CASTLE:
+    post:
+      tags:
+        - TV4 - Combat & Castle
+      summary: Tấn công công phá lâu đài (ATTACK_CASTLE)
+      description: |
+        Sử dụng vũ khí công thành (`ballista`, `catapult`, `cannon`) từ kho để phá hủy lớp phòng thủ lâu đài đối phương.
+      operationId: attackCastle
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - cmd
+                - token
+                - data
+              properties:
+                cmd:
+                  type: string
+                  example: "ATTACK_CASTLE"
+                token:
+                  type: string
+                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+                data:
+                  type: object
+                  required:
+                    - castle_id
+                    - weapon
+                  properties:
+                    castle_id:
+                      type: integer
+                      minimum: 1
+                      maximum: 3
+                      example: 2
+                    weapon:
+                      type: string
+                      enum: ["ballista", "catapult", "cannon"]
+                      example: "catapult"
+      responses:
+        '200':
+          description: Tấn công thành công, trả về sát thương gây ra và tình trạng giáp còn lại
+        '403':
+          description: Không thể tấn công lâu đài của chính đội mình
+        '409':
+          description: Đội không còn vũ khí này trong kho đồ
+
+  /cmd/CASTLE_QUESTION:
+    post:
+      tags:
+        - TV4 - Combat & Castle
+      summary: Lấy câu hỏi để chiếm lâu đài trung lập/thành trống (CASTLE_QUESTION)
+      description: |
+        Khi lâu đài không có ai chiếm hoặc giáp thủ đã bị phá hủy hoàn toàn về 0, người chơi giải câu đố để cắm cờ chiếm thành.
+      operationId: getCastleQuestion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - cmd
+                - token
+                - data
+              properties:
+                cmd:
+                  type: string
+                  example: "CASTLE_QUESTION"
+                token:
+                  type: string
+                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+                data:
+                  type: object
+                  required:
+                    - castle_id
+                  properties:
+                    castle_id:
+                      type: integer
+                      minimum: 1
+                      maximum: 3
+                      example: 1
+      responses:
+        '200':
+          description: Trả về câu hỏi chiếm thành
+        '403':
+          description: Lâu đài vẫn còn giáp thủ, phải phá hủy giáp trước khi chiếm
+        '409':
+          description: Lâu đài đã thuộc về đội của bạn
+
+  /cmd/SUBMIT_CASTLE_ANSWER:
+    post:
+      tags:
+        - TV4 - Combat & Castle
+      summary: Nộp đáp án chiếm lâu đài (SUBMIT_CASTLE_ANSWER)
+      operationId: submitCastleAnswer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - cmd
+                - token
+                - data
+              properties:
+                cmd:
+                  type: string
+                  example: "SUBMIT_CASTLE_ANSWER"
+                token:
+                  type: string
+                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+                data:
+                  type: object
+                  required:
+                    - castle_id
+                    - question_id
+                    - answer
+                  properties:
+                    castle_id:
+                      type: integer
+                      example: 1
+                    question_id:
+                      type: integer
+                      example: 45
+                    answer:
+                      type: integer
+                      example: 2
+      responses:
+        '200':
+          description: Kết quả giải câu đố chiếm thành
