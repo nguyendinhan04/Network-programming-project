@@ -1,0 +1,115 @@
+paths:
+  /events/RESOURCE_TICK:
+    get:
+      tags:
+        - Server Push Events
+      summary: Sự kiện cộng tài nguyên định kỳ (RESOURCE_TICK)
+      description: |
+        Server phát broadcast định kỳ (mặc định mỗi 30s) đến các client trong cùng `lobby_id` thông báo cập nhật tài nguyên được khai thác từ các bãi mỏ và lâu đài chiếm đóng.
+      operationId: eventResourceTick
+      responses:
+        '200':
+          description: Định dạng bản tin Push Event từ Server
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  event:
+                    type: string
+                    example: "RESOURCE_TICK"
+                  lobby_id:
+                    type: integer
+                    example: 1
+                  payload:
+                    type: object
+                    properties:
+                      teams:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            team_id:
+                              type: integer
+                              example: 10
+                            wood:
+                              type: integer
+                              example: 120
+                            stone:
+                              type: integer
+                              example: 60
+                            iron:
+                              type: integer
+                              example: 25
+                            gold:
+                              type: integer
+                              example: 15
+
+  /events/CASTLE_OCCUPIED:
+    get:
+      tags:
+        - Server Push Events
+      summary: Sự kiện lâu đài bị đổi chủ (CASTLE_OCCUPIED)
+      description: |
+        Bắn sự kiện tức thời cho toàn bộ người chơi trong phòng khi một đội cướp cờ hoặc chiếm đóng thành công một lâu đài.
+      operationId: eventCastleOccupied
+      responses:
+        '200':
+          description: Định dạng bản tin đổi chủ lâu đài
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  event:
+                    type: string
+                    example: "CASTLE_OCCUPIED"
+                  lobby_id:
+                    type: integer
+                    example: 1
+                  payload:
+                    type: object
+                    properties:
+                      castle_id:
+                        type: integer
+                        example: 2
+                      new_owner_team_id:
+                        type: integer
+                        example: 10
+                      old_owner_team_id:
+                        type: integer
+                        example: -1
+                      captured_by:
+                        type: string
+                        example: "alice"
+
+  /events/LOBBY_UPDATED:
+    get:
+      tags:
+        - Server Push Events
+      summary: Sự kiện thông tin phòng thay đổi (LOBBY_UPDATED)
+      description: Bắn sự kiện khi có người vào/rời phòng, tạo đội mới hoặc đội đổi trạng thái sẵn sàng.
+      operationId: eventLobbyUpdated
+      responses:
+        '200':
+          description: Cập nhật phòng
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  event:
+                    type: string
+                    example: "LOBBY_UPDATED"
+                  lobby_id:
+                    type: integer
+                    example: 1
+                  payload:
+                    type: object
+                    properties:
+                      status:
+                        type: string
+                        example: "WAITING"
+                      total_players:
+                        type: integer
+                        example: 6
