@@ -1,0 +1,347 @@
+paths:
+  /cmd/LIST_LOBBIES:
+    post:
+      tags:
+        - TV2 - Lobby & Team
+      summary: Lấy danh sách sảnh chờ (LIST_LOBBIES)
+      description: Lấy danh sách tất cả các phòng chơi đang có trên Server.
+      operationId: listLobbies
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - cmd
+                - token
+              properties:
+                cmd:
+                  type: string
+                  example: "LIST_LOBBIES"
+                token:
+                  type: string
+                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+      responses:
+        '200':
+          description: Danh sách phòng chơi
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: integer
+                    example: 200
+                  msg:
+                    type: string
+                    example: "OK"
+                  data:
+                    type: object
+                    properties:
+                      lobbies:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            lobby_id:
+                              type: integer
+                              example: 1
+                            lobby_name:
+                              type: string
+                              example: "Phong Dau Tap Su"
+                            host:
+                              type: string
+                              example: "alice"
+                            status:
+                              type: string
+                              enum: ["WAITING", "PLAYING", "FINISHED"]
+                              example: "WAITING"
+                            max_groups:
+                              type: integer
+                              example: 4
+                            current_groups:
+                              type: integer
+                              example: 2
+                            total_players:
+                              type: integer
+                              example: 5
+
+  /cmd/CREATE_LOBBY:
+    post:
+      tags:
+        - TV2 - Lobby & Team
+      summary: Tạo sảnh chơi mới (CREATE_LOBBY)
+      description: Người chơi khởi tạo một sảnh chơi riêng và trở thành host của phòng.
+      operationId: createLobby
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - cmd
+                - token
+                - data
+              properties:
+                cmd:
+                  type: string
+                  example: "CREATE_LOBBY"
+                token:
+                  type: string
+                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+                data:
+                  type: object
+                  required:
+                    - lobby_name
+                  properties:
+                    lobby_name:
+                      type: string
+                      example: "Phong Dau 101"
+                    max_groups:
+                      type: integer
+                      default: 4
+                      example: 4
+      responses:
+        '200':
+          description: Tạo phòng thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: integer
+                    example: 200
+                  msg:
+                    type: string
+                    example: "Tao lobby thanh cong"
+                  data:
+                    type: object
+                    properties:
+                      lobby_id:
+                        type: integer
+                        example: 3
+                      lobby_name:
+                        type: string
+                        example: "Phong Dau 101"
+                      host:
+                        type: string
+                        example: "alice"
+                      status:
+                        type: string
+                        example: "WAITING"
+
+  /cmd/JOIN_LOBBY:
+    post:
+      tags:
+        - TV2 - Lobby & Team
+      summary: Tham gia vào sảnh chơi (JOIN_LOBBY)
+      operationId: joinLobby
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - cmd
+                - token
+                - data
+              properties:
+                cmd:
+                  type: string
+                  example: "JOIN_LOBBY"
+                token:
+                  type: string
+                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+                data:
+                  type: object
+                  required:
+                    - lobby_id
+                  properties:
+                    lobby_id:
+                      type: integer
+                      example: 3
+      responses:
+        '200':
+          description: Tham gia phòng thành công
+        '404':
+          description: Không tìm thấy sảnh chơi tương ứng
+        '409':
+          description: Sảnh đã đầy hoặc trận đấu đang diễn ra
+
+  /cmd/LEAVE_LOBBY:
+    post:
+      tags:
+        - TV2 - Lobby & Team
+      summary: Rời khỏi sảnh chơi (LEAVE_LOBBY)
+      operationId: leaveLobby
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - cmd
+                - token
+              properties:
+                cmd:
+                  type: string
+                  example: "LEAVE_LOBBY"
+                token:
+                  type: string
+                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+                data:
+                  type: object
+                  properties:
+                    lobby_id:
+                      type: integer
+                      example: 3
+      responses:
+        '200':
+          description: Rời phòng thành công
+
+  /cmd/CREATE_GROUP:
+    post:
+      tags:
+        - TV2 - Lobby & Team
+      summary: Tạo đội mới trong sảnh (CREATE_GROUP)
+      description: Tạo đội mới, người tạo tự động trở thành Leader của đội.
+      operationId: createGroup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - cmd
+                - token
+                - data
+              properties:
+                cmd:
+                  type: string
+                  example: "CREATE_GROUP"
+                token:
+                  type: string
+                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+                lobby_id:
+                  type: integer
+                  example: 3
+                data:
+                  type: object
+                  required:
+                    - group_name
+                  properties:
+                    group_name:
+                      type: string
+                      example: "Phoenix"
+      responses:
+        '200':
+          description: Tạo đội thành công
+        '409':
+          description: Tên đội đã tồn tại trong sảnh hoặc sảnh đã đủ số lượng đội
+
+  /cmd/JOIN_GROUP:
+    post:
+      tags:
+        - TV2 - Lobby & Team
+      summary: Xin gia nhập đội (JOIN_GROUP)
+      operationId: joinGroup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - cmd
+                - token
+                - data
+              properties:
+                cmd:
+                  type: string
+                  example: "JOIN_GROUP"
+                token:
+                  type: string
+                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+                data:
+                  type: object
+                  required:
+                    - group_id
+                  properties:
+                    group_id:
+                      type: integer
+                      example: 101
+      responses:
+        '200':
+          description: Gia nhập đội thành công
+        '409':
+          description: Đội đã đủ tối đa thành viên (tối đa 3 người/đội)
+
+  /cmd/LEAVE_GROUP:
+    post:
+      tags:
+        - TV2 - Lobby & Team
+      summary: Rời khỏi đội (LEAVE_GROUP)
+      operationId: leaveGroup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - cmd
+                - token
+              properties:
+                cmd:
+                  type: string
+                  example: "LEAVE_GROUP"
+                token:
+                  type: string
+                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+      responses:
+        '200':
+          description: Rời đội thành công
+
+  /cmd/READY_GAME:
+    post:
+      tags:
+        - TV2 - Lobby & Team
+      summary: Đội trưởng báo sẵn sàng chơi (READY_GAME)
+      description: Chỉ có Leader của đội mới có quyền đổi trạng thái Ready của cả đội.
+      operationId: readyGame
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - cmd
+                - token
+                - data
+              properties:
+                cmd:
+                  type: string
+                  example: "READY_GAME"
+                token:
+                  type: string
+                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+                data:
+                  type: object
+                  required:
+                    - is_ready
+                  properties:
+                    is_ready:
+                      type: boolean
+                      example: true
+      responses:
+        '200':
+          description: Cập nhật trạng thái Ready thành công
+        '403':
+          description: Thành viên thông thường không có quyền Ready thay đội trưởng

@@ -1,53 +1,1044 @@
 // =============================================================================
 // File   : server/modules/economy.c
 // Author : TV3 (Vòng đời trận đấu, Bản đồ, Khai thác mỏ & Shop)
-// Purpose: Implementation stubs for economy and game-lifecycle handlers
+// Purpose: Start match, private mines, shop, per-site yield scan, final ranking
 // =============================================================================
 
 #include "economy.h"
+#include "combat.h"
 #include "../net_helpers.h"
 #include "../game_state.h"
 #include "../../common/protocol.h"
 #include "../../common/logger.h"
+#include "../../common/cJSON.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
 #include <unistd.h>
 
+#define Q_PROMPT 256
+#define Q_CHOICE 96
+#define MINE_Q_COUNT (MINE_COUNT * 3)
+
+typedef struct {
+    int          site_id;
+    ResourceType resource;
+    char         prompt[Q_PROMPT];
+    char         choices[4][Q_CHOICE];
+    int          answer;
+} MineQuestion;
+
+typedef struct {
+    const char *name;
+    int         wood;
+    int         stone;
+    int         iron;
+} ItemPrice;
+
+static const ItemPrice ITEM_PRICES[ITEM_COUNT] = {
+    { "fence",       200,   50,    0 },
+    { "wood_wall",  1000,  100,  100 },
+    { "stone_wall",  200, 1000,  200 },
+    { "legend_wall",1000, 2000, 1000 },
+    { "ballista",   1500,    0,  200 },
+    { "catapult",    400, 1500,  300 },
+    { "cannon",      500, 2500, 1800 }
+};
+
+static MineQuestion g_questions[MINE_Q_COUNT];
+static int          g_question_count = 0;
+static int          g_questions_ready = 0;
+
+//Temporary questions, use from database later
+static const struct {
+    int         site;
+    const char *res;
+    const char *prompt;
+    const char *c0, *c1, *c2, *c3;
+    int         answer;
+} SEED[] = {
+    { 1, "wood",  "Loai nao thuong dung de dong do go?", "Reu", "Nam", "Lim", "Tao", 2 },
+    { 1, "stone", "Vat lieu nao khai thac tu nui da?", "Go", "Da hoa cuong", "La", "Nuoc", 1 },
+    { 1, "iron",  "Kim loai co ky hieu Fe la gi?", "Sat", "Vang", "Bac", "Dong", 0 },
+    { 2, "wood",  "San pham nao lam tu go?", "Sat", "Da", "Vang", "Ban ghe", 3 },
+    { 2, "stone", "Da voi co thanh phan chinh la gi?", "CaCO3", "NaCl", "H2O", "Fe", 0 },
+    { 2, "iron",  "Sat de bi gi khi gap nuoc va oxi?", "Chay", "Tan trong go", "Ri", "Bien thanh vang", 2 },
+    { 3, "wood",  "Rung san xuat nhieu loai tai nguyen nao?", "Sat", "Go", "Muoi", "Dau mo", 1 },
+    { 3, "stone", "Xi mang duoc lam chu yeu tu gi?", "Go", "Sat", "Da voi", "La cay", 2 },
+    { 3, "iron",  "Thep la hop kim cua sat va nguyen to nao?", "Cacbon", "Muoi an", "Nuoc", "Go", 0 },
+    { 4, "wood",  "Giay co the san xuat tu bot nao?", "Bot go", "Bot da", "Bot sat", "Bot vang", 0 },
+    { 4, "stone", "Cong trinh da kien co thuong dung vat lieu nao?", "Vai", "La", "Giay", "Da hop", 3 },
+    { 4, "iron",  "Quang sat thuong duoc nung trong lo nao?", "Lo nuong banh", "Lo cao", "Am nuoc", "Lo vi song", 1 },
+    { 5, "wood",  "Do noi that go pho bien la gi?", "Tu sat", "Tu da", "Tu go", "Tu nuoc", 2 },
+    { 5, "stone", "Da cuoi thuoc nhom nao?", "Da bien chat", "Go mem", "Kim loai long", "Chat khi", 0 },
+    { 5, "iron",  "Do dung nao lam tu sat?", "Bat su", "Ghe go", "Ly thuy tinh", "Dao", 3 },
+    { 6, "wood",  "Than cui duoc tao tu tai nguyen nao?", "Da", "Go", "Sat", "Muoi", 1 },
+    { 6, "stone", "San nha da thuong lat bang gi?", "Vai", "Giay", "Gach da", "La", 2 },
+    { 6, "iron",  "Dinh dong tuong thuong lam bang gi?", "Sat", "Go mem", "Nuoc da", "La kho", 0 }
+};
+
+static void copy_str(char *dst, size_t n, const char *src) {
+    if (!dst || n == 0) return;
+    snprintf(dst, n, "%s", src ? src : "");
+}
+
+static int name_eq(const char *slot, const char *username) {
+    char tmp[32];
+    memcpy(tmp, slot, sizeof(tmp));
+    tmp[sizeof(tmp) - 1] = '\0';
+    return strcmp(tmp, username) == 0;
+}
+
+static void member_name(const Team *team, int idx, char *out, size_t n) {
+    if (!out || n == 0) return;
+    out[0] = '\0';
+    if (!team || idx < 0 || idx >= team->member_count || idx >= MAX_MEMBERS_PER_TEAM) return;
+    char tmp[32];
+    memcpy(tmp, team->members[idx], sizeof(tmp));
+    tmp[sizeof(tmp) - 1] = '\0';
+    copy_str(out, n, tmp);
+}
+
+static const char *resource_name(ResourceType t) {
+    switch (t) {
+        case RES_WOOD:  return "wood";
+        case RES_STONE: return "stone";
+        case RES_IRON:  return "iron";
+        case RES_GOLD:  return "gold";
+        default:        return "";
+    }
+}
+
+static int parse_resource(const char *s, ResourceType *out) {
+    if (!s || !out) return 0;
+    if (strcmp(s, "wood") == 0)  { *out = RES_WOOD;  return 1; }
+    if (strcmp(s, "stone") == 0) { *out = RES_STONE; return 1; }
+    if (strcmp(s, "iron") == 0)  { *out = RES_IRON;  return 1; }
+    return 0;
+}
+
+static int yield_of(ResourceType t) {
+    if (t == RES_WOOD)  return YIELD_WOOD;
+    if (t == RES_STONE) return YIELD_STONE;
+    if (t == RES_IRON)  return YIELD_IRON;
+    return 0;
+}
+
+static int item_index(const char *name) {
+    if (!name) return -1;
+    for (int i = 0; i < ITEM_COUNT; i++) {
+        if (strcmp(name, ITEM_PRICES[i].name) == 0) return i;
+    }
+    return -1;
+}
+
+/*
+ * session->team_id should equal Team.team_id (TV2 sets both).
+ * If TV2 leaves Team.team_id at 0 and stores the array index on the session,
+ * the index fallback still finds the team.
+ */
+static Team *find_team(int team_id) {
+    if (team_id < 0 || g_game_state.team_count <= 0) return NULL;
+    for (int i = 0; i < g_game_state.team_count; i++) {
+        if (g_game_state.teams[i].team_id == team_id) {
+            return &g_game_state.teams[i];
+        }
+    }
+    if (team_id < g_game_state.team_count) {
+        return &g_game_state.teams[team_id];
+    }
+    return NULL;
+}
+
+static int team_index(const Team *team) {
+    if (!team) return -1;
+    return (int)(team - g_game_state.teams);
+}
+
+static int member_index(const Team *team, const char *username) {
+    if (!team || !username || username[0] == '\0') return -1;
+    int n = team->member_count;
+    if (n > MAX_MEMBERS_PER_TEAM) n = MAX_MEMBERS_PER_TEAM;
+    for (int i = 0; i < n; i++) {
+        if (name_eq(team->members[i], username)) return i;
+    }
+    return -1;
+}
+
+static int held_site(const Team *team, int miner_idx) {
+    if (!team || miner_idx < 0) return -1;
+    for (int i = 0; i < MINE_COUNT; i++) {
+        if (team->mines[i].has_target && team->mines[i].miner_idx == miner_idx) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static const char *mine_state_name(const TeamMine *mine, time_t now) {
+    if (mine->unlock_at > now) return "locked";
+    if (mine->has_target) return "active";
+    return "idle";
+}
+
+static void reset_team_economy(Team *team) {
+    memset(&team->resources, 0, sizeof(team->resources));
+    memset(team->stock, 0, sizeof(team->stock));
+    for (int i = 0; i < MINE_COUNT; i++) {
+        team->mines[i].site_id = i + 1;
+        team->mines[i].miner_idx = -1;
+        team->mines[i].has_target = 0;
+        team->mines[i].target = RES_WOOD;
+        team->mines[i].unlock_at = 0;
+        team->mines[i].next_yield_at = 0;
+    }
+}
+
+static void reset_castles(void) {
+    for (int i = 0; i < CASTLE_COUNT; i++) {
+        Castle *c = &g_game_state.castles[i];
+        c->castle_id = i + 1;
+        c->owner_team_id = -1;
+        c->def_total = 0;
+        c->def_layer_count = 0;
+        c->active_question_id = -1;
+        c->gold_owner_id = -1;
+        c->next_gold_at = 0;
+        memset(c->def_layers, 0, sizeof(c->def_layers));
+    }
+    combat_prepare_castles();
+}
+
+static void mark_sessions_in_game(void) {
+    ClientSession *all[MAX_CLIENTS];
+    int count = 0;
+    session_list_all(all, &count);
+    for (int i = 0; i < count; i++) {
+        if (all[i]->team_id >= 0 && all[i]->state != STATE_UNAUTHENTICATED) {
+            all[i]->state = STATE_IN_GAME;
+        }
+    }
+}
+
+static void mark_sessions_back_to_team(void) {
+    ClientSession *all[MAX_CLIENTS];
+    int count = 0;
+    session_list_all(all, &count);
+    for (int i = 0; i < count; i++) {
+        if (all[i]->state == STATE_IN_GAME) {
+            all[i]->state = STATE_IN_TEAM;
+        }
+    }
+}
+
+static cJSON *resources_json(const Resources *r) {
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return NULL;
+    cJSON_AddNumberToObject(o, "wood", r->wood);
+    cJSON_AddNumberToObject(o, "stone", r->stone);
+    cJSON_AddNumberToObject(o, "iron", r->iron);
+    cJSON_AddNumberToObject(o, "gold", r->gold);
+    return o;
+}
+
+static cJSON *mine_json(const Team *team, int idx, time_t now) {
+    const TeamMine *mine = &team->mines[idx];
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return NULL;
+    cJSON_AddNumberToObject(o, "site_id", mine->site_id);
+    cJSON_AddStringToObject(o, "state", mine_state_name(mine, now));
+    cJSON_AddNumberToObject(o, "unlock_at", (double)mine->unlock_at);
+    if (mine->has_target && mine->unlock_at <= now) {
+        cJSON_AddStringToObject(o, "resource", resource_name(mine->target));
+    }
+    char miner[32];
+    member_name(team, mine->miner_idx, miner, sizeof(miner));
+    cJSON_AddStringToObject(o, "miner", miner);
+    return o;
+}
+
+static void fill_question(MineQuestion *q, int site, ResourceType res,
+                          const char *prompt,
+                          const char *c0, const char *c1, const char *c2, const char *c3,
+                          int answer) {
+    q->site_id = site;
+    q->resource = res;
+    copy_str(q->prompt, sizeof(q->prompt), prompt);
+    copy_str(q->choices[0], Q_CHOICE, c0);
+    copy_str(q->choices[1], Q_CHOICE, c1);
+    copy_str(q->choices[2], Q_CHOICE, c2);
+    copy_str(q->choices[3], Q_CHOICE, c3);
+    q->answer = answer;
+}
+
+static void load_seed_questions(void) {
+    int n = (int)(sizeof(SEED) / sizeof(SEED[0]));
+    if (n > MINE_Q_COUNT) n = MINE_Q_COUNT;
+    for (int i = 0; i < n; i++) {
+        ResourceType res;
+        if (!parse_resource(SEED[i].res, &res)) continue;
+        fill_question(&g_questions[i], SEED[i].site, res, SEED[i].prompt,
+                      SEED[i].c0, SEED[i].c1, SEED[i].c2, SEED[i].c3,
+                      SEED[i].answer);
+    }
+    g_question_count = n;
+}
+
+static char *read_text_file(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
+    long n = ftell(f);
+    if (n <= 0 || n > 256 * 1024) { fclose(f); return NULL; }
+    if (fseek(f, 0, SEEK_SET) != 0) { fclose(f); return NULL; }
+    char *buf = (char *)malloc((size_t)n + 1);
+    if (!buf) { fclose(f); return NULL; }
+    if (fread(buf, 1, (size_t)n, f) != (size_t)n) {
+        free(buf);
+        fclose(f);
+        return NULL;
+    }
+    buf[n] = '\0';
+    fclose(f);
+    return buf;
+}
+
+static int questions_cover_all(const MineQuestion *qs, int n) {
+    if (n != MINE_Q_COUNT) return 0;
+    int seen[MINE_COUNT][3];
+    memset(seen, 0, sizeof(seen));
+    for (int i = 0; i < n; i++) {
+        if (qs[i].site_id < 1 || qs[i].site_id > MINE_COUNT) return 0;
+        if (qs[i].resource != RES_WOOD && qs[i].resource != RES_STONE &&
+            qs[i].resource != RES_IRON) return 0;
+        if (qs[i].answer < 0 || qs[i].answer > 3) return 0;
+        if (qs[i].prompt[0] == '\0') return 0;
+        int col = (int)qs[i].resource;
+        if (col < 0 || col > 2) return 0;
+        seen[qs[i].site_id - 1][col] += 1;
+    }
+    for (int s = 0; s < MINE_COUNT; s++) {
+        for (int r = 0; r < 3; r++) {
+            if (seen[s][r] != 1) return 0;
+        }
+    }
+    return 1;
+}
+
+static int try_load_question_file(void) {
+    const char *paths[] = { "questions.json", "server/questions.json", NULL };
+    for (int p = 0; paths[p]; p++) {
+        char *text = read_text_file(paths[p]);
+        if (!text) continue;
+        cJSON *root = cJSON_Parse(text);
+        free(text);
+        if (!root) continue;
+
+        cJSON *mines = cJSON_GetObjectItem(root, "mines");
+        MineQuestion tmp[MINE_Q_COUNT];
+        memset(tmp, 0, sizeof(tmp));
+        int n = 0;
+        int ok = cJSON_IsArray(mines);
+        if (ok) {
+            cJSON *item = NULL;
+            cJSON_ArrayForEach(item, mines) {
+                if (n >= MINE_Q_COUNT) { ok = 0; break; }
+                cJSON *site = cJSON_GetObjectItem(item, "site_id");
+                cJSON *res = cJSON_GetObjectItem(item, "resource");
+                cJSON *prompt = cJSON_GetObjectItem(item, "prompt");
+                cJSON *choices = cJSON_GetObjectItem(item, "choices");
+                cJSON *answer = cJSON_GetObjectItem(item, "answer");
+                ResourceType rt;
+                if (!cJSON_IsNumber(site) || !cJSON_IsString(res) ||
+                    !cJSON_IsString(prompt) || !cJSON_IsArray(choices) ||
+                    !cJSON_IsNumber(answer) || cJSON_GetArraySize(choices) != 4 ||
+                    !parse_resource(res->valuestring, &rt)) {
+                    ok = 0;
+                    break;
+                }
+                const char *cs[4];
+                for (int k = 0; k < 4; k++) {
+                    cJSON *ch = cJSON_GetArrayItem(choices, k);
+                    if (!cJSON_IsString(ch)) { ok = 0; break; }
+                    cs[k] = ch->valuestring;
+                }
+                if (!ok) break;
+                fill_question(&tmp[n], site->valueint, rt, prompt->valuestring,
+                              cs[0], cs[1], cs[2], cs[3], answer->valueint);
+                n++;
+            }
+        }
+        cJSON_Delete(root);
+        if (ok && questions_cover_all(tmp, n)) {
+            memcpy(g_questions, tmp, sizeof(tmp));
+            g_question_count = n;
+            log_event(LOG_INFO, "0.0.0.0", "SYSTEM",
+                      "Nap %d cau mo tu %s", n, paths[p]);
+            return 1;
+        }
+        log_event(LOG_WARNING, "0.0.0.0", "SYSTEM",
+                  "Bo qua %s: can dung 18 cau mo (6 bai x go/da/sat)", paths[p]);
+    }
+    return 0;
+}
+
+static void ensure_questions(void) {
+    if (g_questions_ready) return;
+    load_seed_questions();
+    try_load_question_file();
+    g_questions_ready = 1;
+}
+
+static const MineQuestion *find_question(int site_id, ResourceType res) {
+    for (int i = 0; i < g_question_count; i++) {
+        if (g_questions[i].site_id == site_id && g_questions[i].resource == res) {
+            return &g_questions[i];
+        }
+    }
+    return NULL;
+}
+
+static int parse_question_id(const char *id, int *site, ResourceType *res) {
+    if (!id || !site || !res) return 0;
+    int s = 0;
+    char name[16];
+    if (sscanf(id, "mine-%d-%15s", &s, name) != 2) return 0;
+    if (!parse_resource(name, res)) return 0;
+    *site = s;
+    return 1;
+}
+
+static void make_question_id(char *out, size_t n, int site, ResourceType res) {
+    snprintf(out, n, "mine-%d-%s", site, resource_name(res));
+}
+
+static cJSON *question_payload(const MineQuestion *q) {
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return NULL;
+    char qid[32];
+    make_question_id(qid, sizeof(qid), q->site_id, q->resource);
+    cJSON_AddStringToObject(o, "scope", "mine");
+    cJSON_AddNumberToObject(o, "site_id", q->site_id);
+    cJSON_AddStringToObject(o, "resource", resource_name(q->resource));
+    cJSON_AddStringToObject(o, "question_id", qid);
+    cJSON_AddStringToObject(o, "prompt", q->prompt);
+    cJSON *choices = cJSON_CreateArray();
+    for (int i = 0; i < 4; i++) {
+        cJSON_AddItemToArray(choices, cJSON_CreateString(q->choices[i]));
+    }
+    cJSON_AddItemToObject(o, "choices", choices);
+    return o;
+}
+
+static cJSON *game_started_payload(void) {
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return NULL;
+    cJSON_AddNumberToObject(o, "start_time", (double)g_game_state.start_time);
+    cJSON_AddNumberToObject(o, "end_time", (double)g_game_state.end_time);
+    cJSON_AddNumberToObject(o, "duration_sec", GAME_DURATION_SEC);
+    cJSON_AddNumberToObject(o, "tick_sec", TICK_INTERVAL_SEC);
+    cJSON *sites = cJSON_CreateArray();
+    for (int i = 1; i <= MINE_COUNT; i++) {
+        cJSON_AddItemToArray(sites, cJSON_CreateNumber(i));
+    }
+    cJSON_AddItemToObject(o, "sites", sites);
+    cJSON *castles = cJSON_CreateArray();
+    for (int i = 0; i < CASTLE_COUNT; i++) {
+        cJSON *c = cJSON_CreateObject();
+        cJSON_AddNumberToObject(c, "castle_id", g_game_state.castles[i].castle_id);
+        cJSON_AddNumberToObject(c, "owner_team_id", g_game_state.castles[i].owner_team_id);
+        cJSON_AddNumberToObject(c, "def_total", g_game_state.castles[i].def_total);
+        cJSON_AddItemToArray(castles, c);
+    }
+    cJSON_AddItemToObject(o, "castles", castles);
+    return o;
+}
+
+static int playing_team_count(void) {
+    int n = 0;
+    for (int i = 0; i < g_game_state.team_count; i++) {
+        if (g_game_state.teams[i].member_count > 0) n++;
+    }
+    return n;
+}
+
+static int all_playing_teams_ready(void) {
+    for (int i = 0; i < g_game_state.team_count; i++) {
+        Team *t = &g_game_state.teams[i];
+        if (t->member_count > 0 && !t->is_ready) return 0;
+    }
+    return 1;
+}
+
 void handle_start_game(ClientSession *session, cJSON *data) {
-    // TV3: Implement here
-    (void)session; (void)data;
+    (void)data;
+    if (!session) return;
+    if (session->team_id < 0) {
+        send_response(session, STATUS_FORBIDDEN, "Ban chua o trong doi", NULL);
+        return;
+    }
+
+    ensure_questions();
+
+    pthread_mutex_lock(&g_game_state.state_mutex);
+    if (g_game_state.is_running) {
+        pthread_mutex_unlock(&g_game_state.state_mutex);
+        send_response(session, STATUS_CONFLICT, "Tran dau da bat dau", NULL);
+        return;
+    }
+    if (playing_team_count() <= 0 || !all_playing_teams_ready()) {
+        pthread_mutex_unlock(&g_game_state.state_mutex);
+        send_response(session, STATUS_CONFLICT,
+                      "Can it nhat mot doi va moi doi co nguoi deu phai san sang", NULL);
+        return;
+    }
+
+    for (int i = 0; i < g_game_state.team_count; i++) {
+        if (g_game_state.teams[i].member_count > 0) {
+            reset_team_economy(&g_game_state.teams[i]);
+        }
+    }
+    reset_castles();
+
+    time_t now = time(NULL);
+    g_game_state.start_time = now;
+    g_game_state.end_time = now + GAME_DURATION_SEC;
+    g_game_state.is_running = 1;
+    mark_sessions_in_game();
+
+    cJSON *payload = game_started_payload();
+    pthread_mutex_unlock(&g_game_state.state_mutex);
+
+    log_event(LOG_ACTION, session->client_ip, session->username,
+              "START_GAME end_time=%ld", (long)(now + GAME_DURATION_SEC));
+
+    cJSON *event = payload ? cJSON_Duplicate(payload, 1) : NULL;
+    send_response(session, STATUS_OK, "Tran dau bat dau", payload);
+    if (event) broadcast_all(EVENT_GAME_STARTED, event);
+}
+
+/*
+ * Shared checks for taking or reading a mine question.
+ * Returns 0 and sends the error response when the action is refused.
+ * Caller holds state_mutex.
+ */
+static int mine_access_ok(ClientSession *session, Team *team, int my_idx,
+                          TeamMine *mine, time_t now) {
+    if (mine->unlock_at > now) {
+        cJSON *d = cJSON_CreateObject();
+        cJSON_AddNumberToObject(d, "site_id", mine->site_id);
+        cJSON_AddNumberToObject(d, "unlock_at", (double)mine->unlock_at);
+        pthread_mutex_unlock(&g_game_state.state_mutex);
+        send_response(session, STATUS_FORBIDDEN, "Bai dang bi khoa", d);
+        return 0;
+    }
+    int held = held_site(team, my_idx);
+    int this_idx = mine->site_id - 1;
+    if (held >= 0 && held != this_idx) {
+        pthread_mutex_unlock(&g_game_state.state_mutex);
+        send_response(session, STATUS_CONFLICT, "Ban dang khai thac bai khac", NULL);
+        return 0;
+    }
+    if (mine->has_target && mine->miner_idx >= 0 && mine->miner_idx != my_idx) {
+        pthread_mutex_unlock(&g_game_state.state_mutex);
+        send_response(session, STATUS_CONFLICT, "Bai dang co dong doi khai thac", NULL);
+        return 0;
+    }
+    return 1;
 }
 
 void handle_get_question(ClientSession *session, cJSON *data) {
-    // TV3: Implement here
-    (void)session; (void)data;
+    if (!session) return;
+    if (!data) {
+        send_response(session, STATUS_BAD_REQUEST, "Du lieu yeu cau khong hop le", NULL);
+        return;
+    }
+    cJSON *scope = cJSON_GetObjectItem(data, "scope");
+    if (!cJSON_IsString(scope)) {
+        send_response(session, STATUS_BAD_REQUEST, "Thieu scope", NULL);
+        return;
+    }
+    if (strcmp(scope->valuestring, "castle") == 0) {
+        handle_castle_question(session, data);
+        return;
+    }
+    if (strcmp(scope->valuestring, "mine") != 0) {
+        send_response(session, STATUS_BAD_REQUEST, "scope khong hop le", NULL);
+        return;
+    }
+
+    cJSON *site_item = cJSON_GetObjectItem(data, "site_id");
+    cJSON *res_item = cJSON_GetObjectItem(data, "resource");
+    ResourceType res;
+    if (!cJSON_IsNumber(site_item) || !cJSON_IsString(res_item) ||
+        !parse_resource(res_item->valuestring, &res)) {
+        send_response(session, STATUS_BAD_REQUEST, "Thieu site_id hoac resource", NULL);
+        return;
+    }
+    int site_id = site_item->valueint;
+    if (site_id < 1 || site_id > MINE_COUNT) {
+        send_response(session, STATUS_BAD_REQUEST, "site_id khong hop le", NULL);
+        return;
+    }
+
+    ensure_questions();
+    const MineQuestion *q = find_question(site_id, res);
+    if (!q) {
+        send_response(session, STATUS_ERROR, "Khong co cau hoi cho bai nay", NULL);
+        return;
+    }
+
+    pthread_mutex_lock(&g_game_state.state_mutex);
+    Team *team = find_team(session->team_id);
+    if (!team) {
+        pthread_mutex_unlock(&g_game_state.state_mutex);
+        send_response(session, STATUS_FORBIDDEN, "Ban chua o trong doi", NULL);
+        return;
+    }
+    int my_idx = member_index(team, session->username);
+    if (my_idx < 0) {
+        pthread_mutex_unlock(&g_game_state.state_mutex);
+        send_response(session, STATUS_FORBIDDEN, "Ban khong thuoc doi nay", NULL);
+        return;
+    }
+    TeamMine *mine = &team->mines[site_id - 1];
+    time_t now = time(NULL);
+    if (!mine_access_ok(session, team, my_idx, mine, now)) return;
+
+    cJSON *payload = question_payload(q);
+    pthread_mutex_unlock(&g_game_state.state_mutex);
+    send_response(session, STATUS_OK, "OK", payload);
 }
 
 void handle_submit_answer(ClientSession *session, cJSON *data) {
-    // TV3: Implement here
-    (void)session; (void)data;
+    if (!session) return;
+    if (!data) {
+        send_response(session, STATUS_BAD_REQUEST, "Du lieu yeu cau khong hop le", NULL);
+        return;
+    }
+    cJSON *scope = cJSON_GetObjectItem(data, "scope");
+    if (!cJSON_IsString(scope)) {
+        send_response(session, STATUS_BAD_REQUEST, "Thieu scope", NULL);
+        return;
+    }
+    if (strcmp(scope->valuestring, "castle") == 0) {
+        handle_castle_answer(session, data);
+        return;
+    }
+    if (strcmp(scope->valuestring, "mine") != 0) {
+        send_response(session, STATUS_BAD_REQUEST, "scope khong hop le", NULL);
+        return;
+    }
+
+    cJSON *qid_item = cJSON_GetObjectItem(data, "question_id");
+    cJSON *ans_item = cJSON_GetObjectItem(data, "answer");
+    if (!cJSON_IsString(qid_item) || !cJSON_IsNumber(ans_item)) {
+        send_response(session, STATUS_BAD_REQUEST, "Thieu question_id hoac answer", NULL);
+        return;
+    }
+    int site_id = 0;
+    ResourceType res;
+    if (!parse_question_id(qid_item->valuestring, &site_id, &res) ||
+        site_id < 1 || site_id > MINE_COUNT) {
+        send_response(session, STATUS_BAD_REQUEST, "question_id khong hop le", NULL);
+        return;
+    }
+    int answer = ans_item->valueint;
+    if (answer < 0 || answer > 3) {
+        send_response(session, STATUS_BAD_REQUEST, "answer phai tu 0 den 3", NULL);
+        return;
+    }
+
+    ensure_questions();
+    const MineQuestion *q = find_question(site_id, res);
+    if (!q) {
+        send_response(session, STATUS_BAD_REQUEST, "Khong co cau hoi nay", NULL);
+        return;
+    }
+
+    pthread_mutex_lock(&g_game_state.state_mutex);
+    Team *team = find_team(session->team_id);
+    if (!team) {
+        pthread_mutex_unlock(&g_game_state.state_mutex);
+        send_response(session, STATUS_FORBIDDEN, "Ban chua o trong doi", NULL);
+        return;
+    }
+    int my_idx = member_index(team, session->username);
+    if (my_idx < 0) {
+        pthread_mutex_unlock(&g_game_state.state_mutex);
+        send_response(session, STATUS_FORBIDDEN, "Ban khong thuoc doi nay", NULL);
+        return;
+    }
+    TeamMine *mine = &team->mines[site_id - 1];
+    time_t now = time(NULL);
+    if (!mine_access_ok(session, team, my_idx, mine, now)) return;
+
+    int correct = (answer == q->answer);
+    cJSON *payload = cJSON_CreateObject();
+    cJSON *event = cJSON_CreateObject();
+    /* Broadcast by the session's team id so it reaches this team's sockets. */
+    int team_id = session->team_id;
+
+    if (correct) {
+        /* Same resource on an already running site keeps its deadline.
+           A new site or a type change starts a fresh 30s wait. */
+        int keep_deadline = mine->has_target && mine->target == res;
+        mine->has_target = 1;
+        mine->target = res;
+        mine->miner_idx = my_idx;
+        mine->unlock_at = 0;
+        if (!keep_deadline) {
+            mine->next_yield_at = now + TICK_INTERVAL_SEC;
+        }
+        if (payload) {
+            cJSON_AddNumberToObject(payload, "correct", 1);
+            cJSON_AddNumberToObject(payload, "site_id", site_id);
+            cJSON_AddStringToObject(payload, "resource", resource_name(res));
+            cJSON_AddNumberToObject(payload, "yield_per_tick", yield_of(res));
+        }
+    } else {
+        mine->has_target = 0;
+        mine->miner_idx = -1;
+        mine->unlock_at = now + MINE_LOCK_SEC;
+        mine->next_yield_at = 0;
+        if (payload) {
+            cJSON_AddNumberToObject(payload, "correct", 0);
+            cJSON_AddNumberToObject(payload, "site_id", site_id);
+            cJSON_AddNumberToObject(payload, "locked_sec", MINE_LOCK_SEC);
+            cJSON_AddNumberToObject(payload, "unlock_at", (double)mine->unlock_at);
+        }
+    }
+
+    if (event) {
+        char miner[32];
+        member_name(team, mine->miner_idx, miner, sizeof(miner));
+        cJSON_AddNumberToObject(event, "site_id", site_id);
+        cJSON_AddStringToObject(event, "miner", miner);
+        cJSON_AddStringToObject(event, "state", mine_state_name(mine, now));
+        cJSON_AddNumberToObject(event, "unlock_at", (double)mine->unlock_at);
+        if (mine->has_target) {
+            cJSON_AddStringToObject(event, "resource", resource_name(mine->target));
+        }
+    }
+    pthread_mutex_unlock(&g_game_state.state_mutex);
+
+    log_event(LOG_ACTION, session->client_ip, session->username,
+              "MINE site=%d resource=%s correct=%d",
+              site_id, resource_name(res), correct);
+
+    send_response(session, STATUS_OK, correct ? "Dung" : "Sai", payload);
+    if (event) broadcast_to_team(team_id, EVENT_MINE_UPDATE, event);
 }
 
 void handle_buy_item(ClientSession *session, cJSON *data) {
-    // TV3: Implement here
-    (void)session; (void)data;
+    if (!session) return;
+    if (!data) {
+        send_response(session, STATUS_BAD_REQUEST, "Du lieu yeu cau khong hop le", NULL);
+        return;
+    }
+    cJSON *item = cJSON_GetObjectItem(data, "item");
+    if (!cJSON_IsString(item)) {
+        send_response(session, STATUS_BAD_REQUEST, "Thieu item", NULL);
+        return;
+    }
+    int id = item_index(item->valuestring);
+    if (id < 0) {
+        send_response(session, STATUS_BAD_REQUEST, "Vat pham khong hop le", NULL);
+        return;
+    }
+    const ItemPrice *price = &ITEM_PRICES[id];
+
+    pthread_mutex_lock(&g_game_state.state_mutex);
+    Team *team = find_team(session->team_id);
+    if (!team) {
+        pthread_mutex_unlock(&g_game_state.state_mutex);
+        send_response(session, STATUS_FORBIDDEN, "Ban chua o trong doi", NULL);
+        return;
+    }
+    if (team->resources.wood < price->wood ||
+        team->resources.stone < price->stone ||
+        team->resources.iron < price->iron) {
+        pthread_mutex_unlock(&g_game_state.state_mutex);
+        send_response(session, STATUS_CONFLICT, "Khong du tai nguyen", NULL);
+        return;
+    }
+    team->resources.wood -= price->wood;
+    team->resources.stone -= price->stone;
+    team->resources.iron -= price->iron;
+    team->stock[id] += 1;
+
+    cJSON *payload = cJSON_CreateObject();
+    if (payload) {
+        cJSON_AddStringToObject(payload, "item", price->name);
+        cJSON_AddNumberToObject(payload, "stock", team->stock[id]);
+        cJSON *res = resources_json(&team->resources);
+        if (res) cJSON_AddItemToObject(payload, "resources", res);
+    }
+    pthread_mutex_unlock(&g_game_state.state_mutex);
+
+    log_event(LOG_ACTION, session->client_ip, session->username,
+              "BUY_ITEM %s", price->name);
+    send_response(session, STATUS_OK, "Mua thanh cong", payload);
 }
 
 void handle_get_resources(ClientSession *session, cJSON *data) {
-    // TV3: Implement here
-    (void)session; (void)data;
+    (void)data;
+    if (!session) return;
+
+    pthread_mutex_lock(&g_game_state.state_mutex);
+    Team *mine_team = find_team(session->team_id);
+    if (!mine_team) {
+        pthread_mutex_unlock(&g_game_state.state_mutex);
+        send_response(session, STATUS_FORBIDDEN, "Ban chua o trong doi", NULL);
+        return;
+    }
+    time_t now = time(NULL);
+
+    cJSON *payload = cJSON_CreateObject();
+    cJSON *teams = cJSON_CreateArray();
+    if (payload && teams) {
+        for (int i = 0; i < g_game_state.team_count; i++) {
+            Team *t = &g_game_state.teams[i];
+            if (t->member_count <= 0) continue;
+            cJSON *row = cJSON_CreateObject();
+            cJSON_AddNumberToObject(row, "team_id", t->team_id);
+            cJSON_AddStringToObject(row, "team_name", t->team_name);
+            cJSON_AddNumberToObject(row, "wood", t->resources.wood);
+            cJSON_AddNumberToObject(row, "stone", t->resources.stone);
+            cJSON_AddNumberToObject(row, "iron", t->resources.iron);
+            cJSON_AddNumberToObject(row, "gold", t->resources.gold);
+            cJSON_AddItemToArray(teams, row);
+        }
+        cJSON_AddItemToObject(payload, "teams", teams);
+    } else {
+        cJSON_Delete(teams);
+    }
+
+    if (payload && mine_team) {
+        cJSON *stock = cJSON_CreateObject();
+        for (int i = 0; i < ITEM_COUNT; i++) {
+            cJSON_AddNumberToObject(stock, ITEM_PRICES[i].name, mine_team->stock[i]);
+        }
+        cJSON_AddItemToObject(payload, "my_stock", stock);
+
+        cJSON *mines = cJSON_CreateArray();
+        for (int i = 0; i < MINE_COUNT; i++) {
+            cJSON *m = mine_json(mine_team, i, now);
+            if (m) cJSON_AddItemToArray(mines, m);
+        }
+        cJSON_AddItemToObject(payload, "my_mines", mines);
+    }
+    pthread_mutex_unlock(&g_game_state.state_mutex);
+
+    if (!payload) {
+        send_response(session, STATUS_ERROR, "Khong tao duoc phan hoi", NULL);
+        return;
+    }
+    send_response(session, STATUS_OK, "OK", payload);
+}
+
+static int score_better(const Team *a, const Team *b) {
+    if (a->resources.gold != b->resources.gold) return a->resources.gold > b->resources.gold;
+    if (a->resources.iron != b->resources.iron) return a->resources.iron > b->resources.iron;
+    if (a->resources.stone != b->resources.stone) return a->resources.stone > b->resources.stone;
+    return a->resources.wood > b->resources.wood;
+}
+
+static int score_equal(const Team *a, const Team *b) {
+    return a->resources.gold == b->resources.gold &&
+           a->resources.iron == b->resources.iron &&
+           a->resources.stone == b->resources.stone &&
+           a->resources.wood == b->resources.wood;
+}
+
+/* Caller holds state_mutex. Stops the match and builds MATCH_RESULT. */
+static cJSON *finish_match(void) {
+    int order[MAX_TEAMS];
+    int n = 0;
+    for (int i = 0; i < g_game_state.team_count; i++) {
+        if (g_game_state.teams[i].member_count > 0) order[n++] = i;
+    }
+    for (int i = 0; i < n; i++) {
+        for (int j = i + 1; j < n; j++) {
+            Team *a = &g_game_state.teams[order[i]];
+            Team *b = &g_game_state.teams[order[j]];
+            if (score_better(b, a)) {
+                int tmp = order[i];
+                order[i] = order[j];
+                order[j] = tmp;
+            }
+        }
+    }
+
+    cJSON *payload = cJSON_CreateObject();
+    cJSON *rankings = cJSON_CreateArray();
+    if (payload && rankings) {
+        int rank = 0;
+        for (int i = 0; i < n; i++) {
+            Team *t = &g_game_state.teams[order[i]];
+            if (i == 0 || !score_equal(t, &g_game_state.teams[order[i - 1]])) {
+                rank = i + 1;
+            }
+            cJSON *row = cJSON_CreateObject();
+            cJSON_AddNumberToObject(row, "rank", rank);
+            cJSON_AddNumberToObject(row, "team_id", t->team_id);
+            cJSON_AddStringToObject(row, "team_name", t->team_name);
+            cJSON_AddNumberToObject(row, "gold", t->resources.gold);
+            cJSON_AddNumberToObject(row, "iron", t->resources.iron);
+            cJSON_AddNumberToObject(row, "stone", t->resources.stone);
+            cJSON_AddNumberToObject(row, "wood", t->resources.wood);
+            cJSON_AddItemToArray(rankings, row);
+        }
+        cJSON_AddItemToObject(payload, "rankings", rankings);
+    } else {
+        cJSON_Delete(rankings);
+    }
+
+    g_game_state.is_running = 0;
+    for (int i = 0; i < g_game_state.team_count; i++) {
+        g_game_state.teams[i].is_ready = 0;
+    }
+    mark_sessions_back_to_team();
+    return payload;
+}
+
+/*
+ * Align the gold deadline with the current owner.
+ * A new owner waits TICK_INTERVAL_SEC from `now`. The same owner is left alone,
+ * including when a payment is already due.
+ */
+static void schedule_castle_gold(Castle *castle, int new_owner, time_t now) {
+    if (!castle) return;
+    if (new_owner < 0) {
+        castle->next_gold_at = 0;
+        castle->gold_owner_id = -1;
+        return;
+    }
+    if (castle->gold_owner_id == new_owner && castle->next_gold_at != 0) return;
+    castle->gold_owner_id = new_owner;
+    castle->next_gold_at = now + TICK_INTERVAL_SEC;
+}
+
+void economy_on_castle_owner(int castle_id, int new_owner) {
+    if (castle_id < 1 || castle_id > CASTLE_COUNT) return;
+    Castle *castle = &g_game_state.castles[castle_id - 1];
+    castle->owner_team_id = new_owner;
+    schedule_castle_gold(castle, new_owner, time(NULL));
+}
+
+/* One due payment. A stalled scan still pays once, then jumps the deadline forward. */
+static void take_one_yield(time_t *deadline, time_t now) {
+    *deadline = now + TICK_INTERVAL_SEC;
+}
+
+/* Caller holds state_mutex. Credits sites and castles whose own deadline is due. */
+static cJSON *apply_resource_tick(time_t now) {
+    int d_wood[MAX_TEAMS];
+    int d_stone[MAX_TEAMS];
+    int d_iron[MAX_TEAMS];
+    int d_gold[MAX_TEAMS];
+    int any = 0;
+    memset(d_wood, 0, sizeof(d_wood));
+    memset(d_stone, 0, sizeof(d_stone));
+    memset(d_iron, 0, sizeof(d_iron));
+    memset(d_gold, 0, sizeof(d_gold));
+
+    for (int ti = 0; ti < g_game_state.team_count; ti++) {
+        Team *t = &g_game_state.teams[ti];
+        for (int s = 0; s < MINE_COUNT; s++) {
+            TeamMine *m = &t->mines[s];
+            if (!m->has_target || m->next_yield_at == 0 || m->unlock_at > now) continue;
+            if (now < m->next_yield_at) continue;
+            int y = yield_of(m->target);
+            if (m->target == RES_WOOD) d_wood[ti] += y;
+            else if (m->target == RES_STONE) d_stone[ti] += y;
+            else if (m->target == RES_IRON) d_iron[ti] += y;
+            take_one_yield(&m->next_yield_at, now);
+            any = 1;
+        }
+    }
+    for (int c = 0; c < CASTLE_COUNT; c++) {
+        Castle *castle = &g_game_state.castles[c];
+        schedule_castle_gold(castle, castle->owner_team_id, now);
+        if (castle->owner_team_id < 0 || castle->next_gold_at == 0) continue;
+        if (now < castle->next_gold_at) continue;
+        Team *t = find_team(castle->owner_team_id);
+        int idx = team_index(t);
+        if (idx < 0 || idx >= MAX_TEAMS) continue;
+        d_gold[idx] += YIELD_GOLD;
+        take_one_yield(&castle->next_gold_at, now);
+        any = 1;
+    }
+    if (!any) return NULL;
+
+    for (int ti = 0; ti < g_game_state.team_count; ti++) {
+        Team *t = &g_game_state.teams[ti];
+        t->resources.wood += d_wood[ti];
+        t->resources.stone += d_stone[ti];
+        t->resources.iron += d_iron[ti];
+        t->resources.gold += d_gold[ti];
+    }
+
+    cJSON *payload = cJSON_CreateObject();
+    if (!payload) return NULL;
+    long elapsed = (long)(now - g_game_state.start_time);
+    long remaining = (long)(g_game_state.end_time - now);
+    if (elapsed < 0) elapsed = 0;
+    if (remaining < 0) remaining = 0;
+    cJSON_AddNumberToObject(payload, "server_time", (double)now);
+    cJSON_AddNumberToObject(payload, "elapsed_sec", (double)elapsed);
+    cJSON_AddNumberToObject(payload, "remaining_sec", (double)remaining);
+
+    cJSON *teams = cJSON_CreateArray();
+    for (int ti = 0; ti < g_game_state.team_count; ti++) {
+        Team *t = &g_game_state.teams[ti];
+        if (t->member_count <= 0) continue;
+        cJSON *row = cJSON_CreateObject();
+        cJSON_AddNumberToObject(row, "team_id", t->team_id);
+        cJSON_AddNumberToObject(row, "wood", t->resources.wood);
+        cJSON_AddNumberToObject(row, "stone", t->resources.stone);
+        cJSON_AddNumberToObject(row, "iron", t->resources.iron);
+        cJSON_AddNumberToObject(row, "gold", t->resources.gold);
+        cJSON *delta = cJSON_CreateObject();
+        cJSON_AddNumberToObject(delta, "wood", d_wood[ti]);
+        cJSON_AddNumberToObject(delta, "stone", d_stone[ti]);
+        cJSON_AddNumberToObject(delta, "iron", d_iron[ti]);
+        cJSON_AddNumberToObject(delta, "gold", d_gold[ti]);
+        cJSON_AddItemToObject(row, "delta", delta);
+        cJSON_AddItemToArray(teams, row);
+    }
+    cJSON_AddItemToObject(payload, "teams", teams);
+    return payload;
 }
 
 void *ticker_thread_func(void *arg) {
-    // TV3: Implement here
-    // Loop every TICK_INTERVAL_SEC:
-    //   pthread_mutex_lock(&g_game_state.state_mutex)
-    //   For each mine node with an owner team:
-    //     credit resources to that team
-    //   pthread_mutex_unlock(...)
-    //   broadcast_all(EVENT_RESOURCE_TICK, payload)
     (void)arg;
     while (1) {
-        sleep(TICK_INTERVAL_SEC);
-        // TODO: implement resource tick
+        sleep(TICK_SCAN_SEC);
+
+        cJSON *event = NULL;
+        const char *event_name = NULL;
+
+        pthread_mutex_lock(&g_game_state.state_mutex);
+        if (g_game_state.is_running) {
+            time_t now = time(NULL);
+            if (g_game_state.end_time != 0 && now >= g_game_state.end_time) {
+                event = finish_match();
+                event_name = EVENT_MATCH_RESULT;
+                log_event(LOG_ACTION, "0.0.0.0", "SYSTEM", "MATCH_RESULT het %d giay",
+                          GAME_DURATION_SEC);
+            } else {
+                event = apply_resource_tick(now);
+                event_name = EVENT_RESOURCE_TICK;
+            }
+        }
+        pthread_mutex_unlock(&g_game_state.state_mutex);
+
+        if (event && event_name) {
+            broadcast_all(event_name, event);
+        }
     }
     return NULL;
 }

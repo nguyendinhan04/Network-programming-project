@@ -56,12 +56,12 @@ Phương án phân chia dựa trên 24 tiêu chí chấm điểm chính thức c
 
 | STT | Tiêu chí đánh giá | Điểm | Nội dung thực hiện |
 | :---: | :--- | :---: | :--- |
-| 15 | **Bắt đầu cuộc chơi** | 1 đ | Kiểm tra điều kiện sẵn sàng của các đội, phát lệnh khởi động trận đấu và đồng bộ thời gian đếm lùi 4 tiếng. |
-| 16 | **Khởi tạo bản đồ** | 2 đ | Tạo lưới bản đồ gồm 6 bãi khai thác và 3 lâu đài với các chỉ số ban đầu, cấp phát ngân hàng câu hỏi trắc nghiệm mỏ. |
-| 17 | **Khai thác tài nguyên** | 3 đ | Xử lý cơ chế giải trắc nghiệm mở mỏ tại 6 bãi (Gỗ, Đá, Sắt); luồng Ticker 30s tự động cộng dồn sản lượng định kỳ cho đội mở mỏ. Phạt đóng băng 60s khi trả lời sai. |
-| 18 | **Mua vật phẩm phòng thủ/tấn công** | 2 đ | Hệ thống Shop: Trừ tài nguyên đội để chế tạo Tường (Fence, Wood/Stone/Legend Wall) hoặc Vũ khí (Ballista, Catapult, Cannon). |
-| 19 | **Lấy thông tin tài nguyên các đội chơi** | 1 đ | API tra cứu kho tài nguyên hiện có của đội mình và bảng tổng sắp tài nguyên của các đội đối thủ. |
-| 20 | **Xác định kết quả cuộc chơi** | 1 đ | Kết thúc trận khi hết giờ (4 tiếng) hoặc đạt điều kiện thắng; xếp hạng các đội theo thứ tự ưu tiên: $\text{Vàng} \longrightarrow \text{Sắt} \longrightarrow \text{Đá} \longrightarrow \text{Gỗ}$. |
+| 15 | **Bắt đầu cuộc chơi** | 1 đ | `START_GAME`: mọi đội có người đều `is_ready`. Phát `GAME_STARTED` kèm `start_time`, `end_time` (đủ 4 giờ). Không có thắng sớm. |
+| 16 | **Khởi tạo bản đồ** | 2 đ | Mỗi đội một bộ 6 bãi riêng, trống, không tranh chấp. 3 lâu đài dùng chung, trung lập, chưa có tường. Nạp 18 câu mỏ cố định, giống nhau cho mọi đội. |
+| 17 | **Khai thác tài nguyên** | 3 đ | Một người một bãi, một bãi một loại. Đúng câu thì ra gỗ 30 / đá 15 / sắt 5 mỗi 30 giây; đổi loại bằng câu của loại mới. Sai thì khóa đúng bãi 120 giây, người đó sang bãi khác. Tick cộng thêm 5 vàng mỗi lâu đài đang giữ. Đào không khóa mua, bắn hay chiếm thành. |
+| 18 | **Mua vật phẩm phòng thủ/tấn công** | 2 đ | `BUY_ITEM`: trừ gỗ, đá, sắt theo bảng giá, cộng `stock` của đội. Thiếu tài nguyên thì không trừ một phần. Gắn tường và bắn là việc của TV4. |
+| 19 | **Lấy thông tin tài nguyên các đội chơi** | 1 đ | `GET_RESOURCES`: gỗ, đá, sắt, vàng của mọi đội. `stock` và 6 bãi chỉ trả cho đội của người hỏi. |
+| 20 | **Xác định kết quả cuộc chơi** | 1 đ | Tick thấy hết 4 giờ thì dừng trận, xếp hạng $\text{Vàng} \longrightarrow \text{Sắt} \longrightarrow \text{Đá} \longrightarrow \text{Gỗ}$, broadcast `MATCH_RESULT`. Hòa cả bốn thì đồng hạng. |
 
 ---
 
@@ -70,10 +70,10 @@ Phương án phân chia dựa trên 24 tiêu chí chấm điểm chính thức c
 
 | STT | Tiêu chí đánh giá | Điểm | Nội dung thực hiện |
 | :---: | :--- | :---: | :--- |
-| 21 | **Trang bị vật phẩm phòng thủ** | 3 đ | Đội đang chiếm giữ lâu đài tiêu hao tường thành trong kho đồ để đắp nhiều lớp DEF bảo vệ lâu đài. |
-| 22 | **Lấy thông tin phòng thủ của lâu đài** | 1 đ | API tra cứu trạng thái chi tiết của 3 lâu đài: Đội đang chiếm giữ, số lượng lớp DEF còn lại và loại tường phòng ngự. |
-| 23 | **Tấn công vào lớp phòng thủ** | 3 đ | Đội công thành sử dụng vũ khí tương ứng trong kho (Ballista phá $\text{DEF} \le 1000$, Catapult $\le 3000$, Cannon $\le 8000$) để phá vỡ từng lớp khiên chắn. |
-| 24 | **Chiếm đóng lâu đài** | 3 đ | Khi phá hết toàn bộ DEF, mở câu hỏi bảo vệ lâu đài; trả lời đúng sẽ chính thức đổi quyền chiếm đóng lâu đài (đổi cờ sở hữu, kích hoạt cơ chế sinh Vàng). |
+| 21 | **Trang bị vật phẩm phòng thủ** | 3 đ | Chủ lâu đài trừ tường trong `stock` và gắn thành nhiều lớp. Lớp gắn sau nằm ngoài cùng. Vừa chiếm xong, DEF = 0, câu hỏi đang mở; gắn lớp đầu thì đóng câu chiếm thành. |
+| 22 | **Lấy thông tin phòng thủ của lâu đài** | 1 đ | `GET_CASTLE_INFO`: chủ, các lớp từ ngoài vào trong, DEF từng lớp. Hết lớp thì DEF = 0 và câu hỏi đang mở. |
+| 23 | **Tấn công vào lớp phòng thủ** | 3 đ | `ATTACK_CASTLE`: một vũ khí phá một lớp khi ATK ≥ DEF lớp ngoài cùng. Ballista 1000, Catapult 3000, Cannon 8000. Yếu hơn thì từ chối, vũ khí còn trong kho. |
+| 24 | **Chiếm đóng lâu đài** | 3 đ | Nhiều đội nộp cùng câu; đáp án đúng đầu tiên chiếm ngay, đổi câu ngay, câu cũ hết hiệu lực. Còn tường thì phải phá hết lớp rồi mới được nộp câu. Vàng do tick của TV3 cộng theo chủ tại mỗi mốc 30 giây. |
 
 ---
 
@@ -123,11 +123,12 @@ gantt
   - Xây dựng network client (Python raw socket) kết nối đến Server C.
   - Thiết kế UI màn hình Đăng ký / Đăng nhập.
 - **Thành viên 3**:
-  - Thiết kế cấu trúc dữ liệu bản đồ: 6 mỏ, tọa độ, sản lượng.
-  - Chuẩn bị file dữ liệu ngân hàng câu hỏi trắc nghiệm `questions.json`.
+  - Đặt `TeamMine mines[6]` và `int stock[ITEM_COUNT]` trên từng đội. Bãi có `site_id`, `miner_idx`, `has_target`, `target`, `unlock_at`.
+  - Chốt hằng số: sản lượng 30 / 15 / 5 / 5, `MINE_LOCK_SEC = 120`, `MINE_COUNT = 6`.
+  - Soạn `questions.json`: 18 câu mỏ, khóa `(site_id, resource)`, giống nhau cho mọi đội.
 - **Thành viên 4**:
-  - Định nghĩa struct dữ liệu vật phẩm (Fences, Wall, Ballista, Catapult, Cannon).
-  - Định nghĩa struct lưu trữ các lớp DEF bảo vệ của 3 lâu đài.
+  - Định nghĩa `ItemId` dùng chung với shop của TV3 (4 tường, 3 vũ khí) và giá trị DEF / ATK.
+  - Lâu đài giữ danh sách lớp theo thứ tự gắn, lớp cuối là lớp ngoài cùng. Cung cấp hàm gắn câu hỏi đầu để TV3 gọi trong `START_GAME`.
 - 🎯 **Cột mốc Tuần 1**: Đăng ký tài khoản mới $\rightarrow$ Đăng nhập $\rightarrow$ Server trả về token thành công.
 
 ---
@@ -141,12 +142,12 @@ gantt
 - **Thành viên 2**:
   - Hiện thực trọn bộ 8 API Đội: Tạo đội, Xóa đội, Danh sách đội, Danh sách thành viên, Yêu cầu vào đội & Duyệt, Mời vào đội & Duyệt, Rời đội, Xóa thành viên.
   - Thiết kế UI Sảnh chờ: Danh sách phòng, nút Tạo đội, bảng thành viên và nút Sẵn sàng/Bắt đầu.
+  - Gán `Team.is_ready` trước khi đội trưởng bấm bắt đầu. TV3 chỉ đọc cờ này.
 - **Thành viên 3**:
-  - Hiện thực logic **Khởi tạo bản đồ**: Reset tài nguyên, nạp câu hỏi cho 6 bãi mỏ.
-  - Hiện thực chức năng **Bắt đầu cuộc chơi**: Kiểm tra trạng thái sẵn sàng, phát lệnh Start Match và kích hoạt Ticker 30s.
+  - `START_GAME`: từ chối nếu trận đang chạy hoặc còn đội chưa ready. Reset kho tài nguyên và `stock`, cấp 6 bãi trống cho mỗi đội, đưa 3 lâu đài về trung lập, gọi TV4 gắn câu đầu.
+  - Ghi `start_time` / `end_time`, đặt `is_running = 1`, chuyển thành viên sang `STATE_IN_GAME`, broadcast `GAME_STARTED`.
 - **Thành viên 4**:
-  - Hiện thực API **Lấy thông tin phòng thủ lâu đài**: Trả về tình trạng 3 lâu đài khi trận đấu bắt đầu.
-  - Dựng khung đồ họa hiển thị 3 lâu đài và cờ sở hữu trung lập ban đầu.
+  - `GET_CASTLE_INFO`: chủ, từng lớp, DEF. Lúc mới start cả 3 lâu đài trung lập và DEF = 0.
 - 🎯 **Cột mốc Tuần 2**: Người chơi vào sảnh, ghép đội 3 người, Đội trưởng nhấn Start $\rightarrow$ Bản đồ trận đấu hiển thị đồng bộ trên các Client.
 
 ---
@@ -161,13 +162,14 @@ gantt
   - Thiết kế giao diện hộp thoại Popup giải câu hỏi trắc nghiệm.
   - Thiết kế bảng tin biến động trận đấu (Notification Feed) ở góc màn hình.
 - **Thành viên 3**:
-  - Hiện thực **Khai thác tài nguyên**: Trả lời trắc nghiệm mỏ; mở mỏ; ticker 30s cộng Gỗ/Đá/Sắt; phạt 60s khi trả lời sai.
-  - Hiện thực **Mua vật phẩm**: Shop trừ tài nguyên, tăng số lượng vũ khí/tường trong kho đội.
-  - Hiện thực **Lấy thông tin tài nguyên các đội chơi**: Tra cứu kho đội và bảng tổng sắp.
+  - `GET_QUESTION` / `SUBMIT_ANSWER` với `scope = "mine"`. Đúng thì đặt mục tiêu bãi; sai thì `unlock_at = now + 120`, gỡ người khỏi bãi. Broadcast `MINE_UPDATE` trong đội.
+  - Tick 30 giây: cộng sản lượng bãi đang có mục tiêu và không khóa, cộng 5 vàng mỗi lâu đài có chủ, broadcast `RESOURCE_TICK`.
+  - `BUY_ITEM` cộng `stock`. `GET_RESOURCES` trả tài nguyên mọi đội, kho đồ và 6 bãi của đội mình.
+  - Cùng `cmd` câu hỏi: nếu `scope = "castle"` thì gọi handler của TV4.
 - **Thành viên 4**:
-  - Hiện thực **Trang bị vật phẩm phòng thủ**: Đội giữ thành tiêu hao tường để tăng lớp DEF cho lâu đài.
-  - Hiện thực **Tấn công vào lớp phòng thủ**: Đội công thành dùng vũ khí phá vỡ lớp DEF tương ứng.
-  - Hiện thực **Chiếm đóng lâu đài**: Khi DEF = 0, giải câu hỏi bảo vệ thành; nếu đúng $\rightarrow$ Đổi cờ và quyền sở hữu.
+  - Gắn tường trừ `stock`, thêm lớp ngoài cùng. Hết lớp thì câu chiếm thành mở; có lớp thì đóng.
+  - `ATTACK_CASTLE` so ATK với DEF lớp ngoài cùng. Phá được thì xóa một lớp và tiêu một vũ khí.
+  - `SUBMIT_ANSWER` scope lâu đài: đáp án đúng đầu tiên đổi chủ và đổi câu ngay. Câu cũ hết hiệu lực.
 - 🎯 **Cột mốc Tuần 3**: Chạy thử nghiệm trọn vẹn 1 ván đấu mô phỏng có khai thác mỏ, mua đồ, bắn sập tường và chiếm thành.
 
 ---
@@ -175,10 +177,9 @@ gantt
 ### TUẦN 4: Xác định Thắng Thua, Kiểm thử Tải & Hoàn tất Báo cáo
 > **Mục tiêu**: Đóng gói sản phẩm hoàn chỉnh, kiểm thử chịu tải, hoàn thiện tài liệu báo cáo và luyện tập bảo vệ đạt điểm tối đa (40/40).
 
-- **Thành viên 3 & 4**:
-  - Hoàn thiện chức năng **Xác định kết quả cuộc chơi**:
-    - Khi hết 4 tiếng (hoặc điều kiện thắng sớm), tính toán xếp hạng ưu tiên: $\text{Vàng} \longrightarrow \text{Sắt} \longrightarrow \text{Đá} \longrightarrow \text{Gỗ}$.
-    - Gửi thông báo bảng vàng kết quả chung cuộc tới tất cả người chơi.
+- **Thành viên 3**:
+  - Trong tick, khi `now >= end_time`: đặt `is_running = 0`, xếp hạng vàng → sắt → đá → gỗ, broadcast `MATCH_RESULT`, đưa người chơi về `STATE_IN_TEAM`.
+  - Không có điều kiện thắng sớm.
 - **Thành viên 1**:
   - Hoàn thiện **Ghi log hoạt động**: Lưu chi tiết toàn bộ lịch sử trận đấu vào `match_history.log`.
   - Viết script test ngắt kết nối đột ngột, dính gói tốc độ cao để đảm bảo Server không bao giờ crash.

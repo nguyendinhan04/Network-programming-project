@@ -1,0 +1,30 @@
+{
+  "mines": [
+    {"site_id": 1, "resource": "wood", "prompt": "Loai nao thuong dung de dong do go?", "choices": ["Reu", "Nam", "Lim", "Tao"], "answer": 2},
+    {"site_id": 1, "resource": "stone", "prompt": "Vat lieu nao khai thac tu nui da?", "choices": ["Go", "Da hoa cuong", "La", "Nuoc"], "answer": 1},
+    {"site_id": 1, "resource": "iron", "prompt": "Kim loai co ky hieu Fe la gi?", "choices": ["Sat", "Vang", "Bac", "Dong"], "answer": 0},
+    {"site_id": 2, "resource": "wood", "prompt": "San pham nao lam tu go?", "choices": ["Sat", "Da", "Vang", "Ban ghe"], "answer": 3},
+    {"site_id": 2, "resource": "stone", "prompt": "Da voi co thanh phan chinh la gi?", "choices": ["CaCO3", "NaCl", "H2O", "Fe"], "answer": 0},
+    {"site_id": 2, "resource": "iron", "prompt": "Sat de bi gi khi gap nuoc va oxi?", "choices": ["Chay", "Tan trong go", "Ri", "Bien thanh vang"], "answer": 2},
+    {"site_id": 3, "resource": "wood", "prompt": "Rung san xuat nhieu loai tai nguyen nao?", "choices": ["Sat", "Go", "Muoi", "Dau mo"], "answer": 1},
+    {"site_id": 3, "resource": "stone", "prompt": "Xi mang duoc lam chu yeu tu gi?", "choices": ["Go", "Sat", "Da voi", "La cay"], "answer": 2},
+    {"site_id": 3, "resource": "iron", "prompt": "Thep la hop kim cua sat va nguyen to nao?", "choices": ["Cacbon", "Muoi an", "Nuoc", "Go"], "answer": 0},
+    {"site_id": 4, "resource": "wood", "prompt": "Giay co the san xuat tu bot nao?", "choices": ["Bot go", "Bot da", "Bot sat", "Bot vang"], "answer": 0},
+    {"site_id": 4, "resource": "stone", "prompt": "Cong trinh da kien co thuong dung vat lieu nao?", "choices": ["Vai", "La", "Giay", "Da hop"], "answer": 3},
+    {"site_id": 4, "resource": "iron", "prompt": "Quang sat thuong duoc nung trong lo nao?", "choices": ["Lo nuong banh", "Lo cao", "Am nuoc", "Lo vi song"], "answer": 1},
+    {"site_id": 5, "resource": "wood", "prompt": "Do noi that go pho bien la gi?", "choices": ["Tu sat", "Tu da", "Tu go", "Tu nuoc"], "answer": 2},
+    {"site_id": 5, "resource": "stone", "prompt": "Da cuoi thuoc nhom nao?", "choices": ["Da bien chat", "Go mem", "Kim loai long", "Chat khi"], "answer": 0},
+    {"site_id": 5, "resource": "iron", "prompt": "Do dung nao lam tu sat?", "choices": ["Bat su", "Ghe go", "Ly thuy tinh", "Dao"], "answer": 3},
+    {"site_id": 6, "resource": "wood", "prompt": "Than cui duoc tao tu tai nguyen nao?", "choices": ["Da", "Go", "Sat", "Muoi"], "answer": 1},
+    {"site_id": 6, "resource": "stone", "prompt": "San nha da thuong lat bang gi?", "choices": ["Vai", "Giay", "Gach da", "La"], "answer": 2},
+    {"site_id": 6, "resource": "iron", "prompt": "Dinh dong tuong thuong lam bang gi?", "choices": ["Sat", "Go mem", "Nuoc da", "La kho"], "answer": 0}
+  ],
+  "castles": [
+    {"prompt": "Lau dai co the gan toi da bao nhieu lop phong thu?", "choices": ["1", "Nhieu lop", "Chi Fence", "Khong gan duoc"], "answer": 1},
+    {"prompt": "Cannon co ATK bao nhieu?", "choices": ["200", "1000", "3000", "8000"], "answer": 3},
+    {"prompt": "Legend wall co DEF bao nhieu?", "choices": ["200", "1000", "3000", "8000"], "answer": 3},
+    {"prompt": "Moi lau dai dang giu sinh bao nhieu vang moi 30 giay?", "choices": ["1", "5", "15", "30"], "answer": 1},
+    {"prompt": "Vu khi nao pha duoc Stone wall?", "choices": ["Chi Ballista", "Catapult hoac Cannon", "Khong vu khi nao", "Chi Fence"], "answer": 1},
+    {"prompt": "Sau khi chiem thanh, cau hoi xu ly the nao?", "choices": ["Giu nguyen", "Doi cau ngay", "Xoa het cau", "Khoa 2 phut"], "answer": 1}
+  ]
+}

@@ -13,10 +13,16 @@
 /** Start the game (all teams must be ready). */
 void handle_start_game(ClientSession *session, cJSON *data);
 
-/** Retrieve a trivia question for resource mining. */
+/**
+ * Mine question when data.scope is "mine".
+ * Forwards scope "castle" to TV4 (handle_castle_question).
+ */
 void handle_get_question(ClientSession *session, cJSON *data);
 
-/** Submit an answer to a trivia question. */
+/**
+ * Grade a mine answer when data.scope is "mine".
+ * Forwards scope "castle" to TV4 (handle_castle_answer).
+ */
 void handle_submit_answer(ClientSession *session, cJSON *data);
 
 /** Buy an item from the shop using team resources. */
@@ -26,10 +32,19 @@ void handle_buy_item(ClientSession *session, cJSON *data);
 void handle_get_resources(ClientSession *session, cJSON *data);
 
 /**
- * Background ticker thread — runs every TICK_INTERVAL_SEC seconds and credits
- * resources to teams that own mine nodes.
+ * Background ticker. Wakes every TICK_SCAN_SEC and credits a mine or castle
+ * only when its own next_* time is due. One late scan pays a single portion
+ * and moves that deadline to now + TICK_INTERVAL_SEC.
  * @param arg unused (pass NULL)
  */
 void *ticker_thread_func(void *arg);
+
+/**
+ * Call while holding state_mutex when a castle changes hands.
+ * castle_id is 1..CASTLE_COUNT. new_owner < 0 releases it and clears gold.
+ * A different owner schedules the first gold at now + TICK_INTERVAL_SEC.
+ * The same owner keeps the existing schedule.
+ */
+void economy_on_castle_owner(int castle_id, int new_owner);
 
 #endif /* ECONOMY_H */

@@ -1,7 +1,8 @@
 // =============================================================================
 // File   : client/main.c
 // Author : TV1 (Hạ tầng mạng)
-// Purpose: Interactive Terminal Client — dual-thread CLI input & server push listener
+// Purpose: Client entry-point. Default is the Raylib window. --tui keeps the
+//          terminal command loop. Socket bytes are unchanged either way.
 // =============================================================================
 
 #include <stdio.h>
@@ -14,6 +15,7 @@
 #include "../common/cJSON.h"
 #include "net_client.h"
 #include "terminal_ui.h"
+#include "ui/ui.h"
 
 static void print_help(void) {
     printf(ANSI_BOLD ANSI_CYAN "\n=== DANH SACH CAC LENH TERMINAL ===\n" ANSI_RESET);
@@ -40,24 +42,7 @@ static void print_help(void) {
     printf("  %squit / exit%s              : Thoat khoi tro choi\n\n", ANSI_YELLOW, ANSI_RESET);
 }
 
-int main(int argc, char *argv[]) {
-    const char *host = "127.0.0.1";
-    int port = 8888;
-
-    if (argc >= 2) host = argv[1];
-    if (argc >= 3) port = atoi(argv[2]);
-
-    printf("Dang ket noi toi Server %s:%d ...\n", host, port);
-
-    // -----------------------------------------------------------------------
-    // 1. Ket noi Socket toi Server
-    // -----------------------------------------------------------------------
-    if (client_connect(host, port) < 0) {
-        fprintf(stderr, "%sKhong the ket noi toi %s:%d! Hay chac chan rang Server da duoc bat.%s\n",
-                ANSI_RED, host, port, ANSI_RESET);
-        return 1;
-    }
-
+static void run_terminal(void) {
     tui_print_header();
 
     // -----------------------------------------------------------------------
@@ -67,7 +52,7 @@ int main(int argc, char *argv[]) {
     if (pthread_create(&recv_tid, NULL, client_receiver_thread, NULL) != 0) {
         fprintf(stderr, "Loi tao receiver thread!\n");
         client_disconnect();
-        return 1;
+        return;
     }
 
     // -----------------------------------------------------------------------
@@ -228,18 +213,75 @@ int main(int argc, char *argv[]) {
         // Gui goi tin qua mang
         client_send_command(json);
         cJSON_Delete(json);
-
-        // Dung ngan 50ms de doi receiver in phan hoi truoc khi in prompt tiep theo
         usleep(50000);
     }
 
-    // -----------------------------------------------------------------------
-    // 4. Don dep ket noi
-    // -----------------------------------------------------------------------
     client_disconnect();
     pthread_cancel(recv_tid);
     pthread_join(recv_tid, NULL);
-
     printf("Tam biet!\n");
+}
+
+static void run_window(const char *host, int port) {
+    view_init();
+    printf("Castle Wars window. Pass --tui for the terminal client.\n");
+
+    pthread_t recv_tid;
+    int have_thread = 0;
+
+    if (client_connect(host, port) >= 0) {
+        client_set_message_handler(view_on_message);
+        view_set_link(1);
+        if (pthread_create(&recv_tid, NULL, client_receiver_thread, NULL) != 0) {
+            fprintf(stderr, "Loi tao receiver thread!\n");
+            view_set_link(0);
+            view_set_toast("Could not start the network thread. Preview still works.", TOAST_ERROR);
+            client_disconnect();
+        } else {
+            have_thread = 1;
+        }
+    } else {
+        view_set_link(0);
+        view_set_toast("Could not connect. Login is unavailable. Preview still works.", TOAST_ERROR);
+    }
+
+    ui_run();
+
+    if (have_thread) {
+        client_disconnect();
+        pthread_cancel(recv_tid);
+        pthread_join(recv_tid, NULL);
+    }
+}
+
+int main(int argc, char *argv[]) {
+    const char *host = "127.0.0.1";
+    int port = 8888;
+    int use_tui = 0;
+    int got_host = 0;
+
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--tui") == 0) {
+            use_tui = 1;
+        } else if (!got_host) {
+            host = argv[i];
+            got_host = 1;
+        } else {
+            port = atoi(argv[i]);
+        }
+    }
+
+    if (use_tui) {
+        printf("Dang ket noi toi Server %s:%d ...\n", host, port);
+        if (client_connect(host, port) < 0) {
+            fprintf(stderr, "%sKhong the ket noi toi %s:%d! Hay chac chan rang Server da duoc bat.%s\n",
+                    ANSI_RED, host, port, ANSI_RESET);
+            return 1;
+        }
+        run_terminal();
+        return 0;
+    }
+
+    run_window(host, port);
     return 0;
 }

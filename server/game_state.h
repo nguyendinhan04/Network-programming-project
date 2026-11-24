@@ -28,16 +28,17 @@ typedef struct {
 } TeamInvitation;
 
 // ---------------------------------------------------------------------------
-// Mine node
+// Private mine site (one copy of 6 sites per team — not contested)
 // ---------------------------------------------------------------------------
 
 typedef struct {
-    int          node_id;
-    int          team_id_owner;    /* -1 = unclaimed */
-    int          is_locked;        /* 1 = locked (cooldown active) */
-    time_t       unlock_at;
-    ResourceType resource_type;
-} MineNode;
+    int          site_id;      /* 1..MINE_COUNT */
+    int          miner_idx;    /* index into Team.members[], -1 = nobody */
+    int          has_target;   /* 1 = producing `target` */
+    ResourceType target;       /* valid only when has_target == 1 */
+    time_t       unlock_at;    /* 0 = not locked; > now = locked until then */
+    time_t       next_yield_at;/* 0 = no credit scheduled; else credit once at this time */
+} TeamMine;
 
 // ---------------------------------------------------------------------------
 // Castle defense layer
@@ -60,6 +61,9 @@ typedef struct {
     int      def_total;
     DefLayer def_layers[MAX_DEF_LAYERS];
     int      def_layer_count;
+    int      active_question_id; /* TV4: current castle question, -1 if unset */
+    int      gold_owner_id;      /* owner the gold schedule belongs to, -1 if none */
+    time_t   next_gold_at;       /* 0 = no gold scheduled; else first/next credit */
 } Castle;
 
 // ---------------------------------------------------------------------------
@@ -74,7 +78,9 @@ typedef struct {
     int     member_count;
     int     leader_idx;      /* index into members[] */
     Resources resources;
-    int     is_ready;        /* 1 = ready to start */
+    int     stock[ITEM_COUNT];          /* walls and weapons bought, not yet used */
+    TeamMine mines[MINE_COUNT];         /* private sites; not shared with other teams */
+    int     is_ready;        /* 1 = ready to start. TV2 sets this; TV3 only reads it */
 } Team;
 
 // ---------------------------------------------------------------------------
@@ -84,15 +90,15 @@ typedef struct {
 typedef struct {
     Team            teams[MAX_TEAMS];
     int             team_count;
+    Castle          castles[CASTLE_COUNT];
     JoinRequest     join_requests[MAX_PENDING_TEAM_ACTIONS];
     TeamInvitation  invitations[MAX_PENDING_TEAM_ACTIONS];
     int             next_team_id;
     int             next_request_id;
     int             next_invite_id;
-    MineNode        mines[6];
-    Castle          castles[3];
     int             is_running;
     time_t          start_time;
+    time_t          end_time;       /* start_time + GAME_DURATION_SEC */
     pthread_mutex_t state_mutex;
 } GameState;
 

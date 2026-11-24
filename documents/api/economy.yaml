@@ -1,0 +1,272 @@
+paths:
+  /cmd/START_GAME:
+    post:
+      tags:
+        - TV3 - Economy & Resources
+      summary: Bắt đầu trận đấu (START_GAME)
+      description: |
+        Chủ phòng/đội trưởng yêu cầu bắt đầu trận đấu khi các điều kiện số lượng đội và trạng thái ready thỏa mãn.
+        - **Phân quyền:** Bắt buộc Leader (`role = LEADER`).
+      operationId: startGame
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - cmd
+                - token
+              properties:
+                cmd:
+                  type: string
+                  example: "START_GAME"
+                token:
+                  type: string
+                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+      responses:
+        '200':
+          description: Bắt đầu trận đấu thành công
+        '403':
+          description: Không phải đội trưởng / host
+        '409':
+          description: Trận đấu đã bắt đầu hoặc có đội chưa sẵn sàng
+
+  /cmd/GET_QUESTION:
+    post:
+      tags:
+        - TV3 - Economy & Resources
+      summary: Xin câu hỏi khai thác mỏ tài nguyên (GET_QUESTION)
+      description: |
+        Lấy câu hỏi trắc nghiệm để khai thác tại bãi mỏ `site_id` (1 đến 6).
+        Mỗi thành viên chỉ được khai thác 1 mỏ cùng lúc.
+      operationId: getQuestion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - cmd
+                - token
+                - data
+              properties:
+                cmd:
+                  type: string
+                  example: "GET_QUESTION"
+                token:
+                  type: string
+                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+                data:
+                  type: object
+                  required:
+                    - site_id
+                  properties:
+                    site_id:
+                      type: integer
+                      minimum: 1
+                      maximum: 6
+                      example: 1
+      responses:
+        '200':
+          description: Nhận câu hỏi thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: integer
+                    example: 200
+                  msg:
+                    type: string
+                    example: "OK"
+                  data:
+                    type: object
+                    properties:
+                      question_id:
+                        type: integer
+                        example: 12
+                      question:
+                        type: string
+                        example: "Giao thức truyền thông nào hướng kết nối và đảm bảo tin cậy?"
+                      options:
+                        type: array
+                        items:
+                          type: string
+                        example: ["UDP", "TCP", "ICMP", "IP"]
+                      site_id:
+                        type: integer
+                        example: 1
+        '403':
+          description: Bãi mỏ đang bị khóa sau khi trả lời sai (MINE_LOCK_SEC)
+        '409':
+          description: Người chơi đang giữ bãi mỏ khác chưa hoàn thành
+
+  /cmd/SUBMIT_ANSWER:
+    post:
+      tags:
+        - TV3 - Economy & Resources
+      summary: Nộp câu trả lời khai thác mỏ (SUBMIT_ANSWER)
+      description: |
+        Nộp đáp án cho câu hỏi khai thác bãi mỏ. Nếu đúng, bãi mỏ chuyển sang trạng thái kích hoạt và định kỳ cộng tài nguyên (TICK). Nếu sai, bãi bị khóa trong 120s.
+      operationId: submitAnswer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - cmd
+                - token
+                - data
+              properties:
+                cmd:
+                  type: string
+                  example: "SUBMIT_ANSWER"
+                token:
+                  type: string
+                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+                data:
+                  type: object
+                  required:
+                    - site_id
+                    - question_id
+                    - answer
+                  properties:
+                    site_id:
+                      type: integer
+                      example: 1
+                    question_id:
+                      type: integer
+                      example: 12
+                    answer:
+                      type: integer
+                      description: Vị trí lựa chọn (0, 1, 2, 3) hoặc nội dung đáp án
+                      example: 1
+      responses:
+        '200':
+          description: Chấm điểm thành công (xem field data.correct để biết kết quả)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: integer
+                    example: 200
+                  msg:
+                    type: string
+                    example: "Dap an chinh xac"
+                  data:
+                    type: object
+                    properties:
+                      correct:
+                        type: boolean
+                        example: true
+                      site_id:
+                        type: integer
+                        example: 1
+                      state:
+                        type: string
+                        enum: ["active", "locked", "idle"]
+                        example: "active"
+
+  /cmd/BUY_ITEM:
+    post:
+      tags:
+        - TV3 - Economy & Resources
+      summary: Mua vũ khí hoặc vật liệu phòng thủ (BUY_ITEM)
+      description: |
+        Dùng tài nguyên chung của đội (gỗ, đá, sắt) để mua trang bị vào kho (`stock`).
+        Các vật phẩm: `fence`, `wood_wall`, `stone_wall`, `legend_wall`, `ballista`, `catapult`, `cannon`.
+      operationId: buyItem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - cmd
+                - token
+                - data
+              properties:
+                cmd:
+                  type: string
+                  example: "BUY_ITEM"
+                token:
+                  type: string
+                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+                data:
+                  type: object
+                  required:
+                    - item
+                    - quantity
+                  properties:
+                    item:
+                      type: string
+                      enum: ["fence", "wood_wall", "stone_wall", "legend_wall", "ballista", "catapult", "cannon"]
+                      example: "stone_wall"
+                    quantity:
+                      type: integer
+                      minimum: 1
+                      example: 2
+      responses:
+        '200':
+          description: Mua vật phẩm thành công
+        '400':
+          description: Tên vật phẩm không tồn tại hoặc số lượng không hợp lệ
+        '409':
+          description: Đội không đủ tài nguyên để mua
+
+  /cmd/GET_RESOURCES:
+    post:
+      tags:
+        - TV3 - Economy & Resources
+      summary: Truy vấn tài nguyên và kho đồ của đội (GET_RESOURCES)
+      operationId: getResources
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - cmd
+                - token
+              properties:
+                cmd:
+                  type: string
+                  example: "GET_RESOURCES"
+                token:
+                  type: string
+                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+      responses:
+        '200':
+          description: Thông tin tài nguyên và kho đồ hiện tại của đội
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: integer
+                    example: 200
+                  data:
+                    type: object
+                    properties:
+                      resources:
+                        $ref: './openapi.yaml#/components/schemas/TeamResources'
+                      stock:
+                        type: object
+                        properties:
+                          fence: { type: integer, example: 0 }
+                          wood_wall: { type: integer, example: 1 }
+                          stone_wall: { type: integer, example: 2 }
+                          legend_wall: { type: integer, example: 0 }
+                          ballista: { type: integer, example: 1 }
+                          catapult: { type: integer, example: 0 }
+                          cannon: { type: integer, example: 0 }

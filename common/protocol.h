@@ -15,8 +15,16 @@
 #define TOKEN_LEN             37    /* UUID4 string: 36 chars + '\0' */
 #define MAX_TEAMS             8
 #define MAX_MEMBERS_PER_TEAM  3
-#define TICK_INTERVAL_SEC     30
+#define TICK_SCAN_SEC         1     /* one thread wakes and scans due yields */
+#define TICK_INTERVAL_SEC     30    /* gap between two credits of the same site or castle */
 #define GAME_DURATION_SEC     (4 * 3600)
+#define MINE_COUNT            6
+#define CASTLE_COUNT          3
+#define MINE_LOCK_SEC         120
+#define YIELD_WOOD            30
+#define YIELD_STONE           15
+#define YIELD_IRON            5
+#define YIELD_GOLD            5
 
 // ---------------------------------------------------------------------------
 // HTTP-inspired status codes
@@ -53,6 +61,18 @@ typedef enum {
     RES_IRON,
     RES_GOLD
 } ResourceType;
+
+/** Shop items. Walls are equipped by TV4; weapons are consumed by TV4. */
+typedef enum {
+    ITEM_FENCE = 0,
+    ITEM_WOOD_WALL,
+    ITEM_STONE_WALL,
+    ITEM_LEGEND_WALL,
+    ITEM_BALLISTA,
+    ITEM_CATAPULT,
+    ITEM_CANNON,
+    ITEM_COUNT
+} ItemId;
 
 // ---------------------------------------------------------------------------
 // Structs
@@ -100,6 +120,7 @@ typedef struct {
 #define EVENT_CASTLE_OCCUPIED "CASTLE_OCCUPIED"
 #define EVENT_TEAM_INVITE     "TEAM_INVITE"
 #define EVENT_MATCH_RESULT    "MATCH_RESULT"
+#define EVENT_MINE_UPDATE     "MINE_UPDATE"
 #define EVENT_JOIN_REQUEST    "JOIN_REQUEST"
 #define EVENT_TEAM_UPDATE     "TEAM_UPDATE"
 

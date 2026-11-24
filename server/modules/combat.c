@@ -23,14 +23,36 @@ void handle_get_castle_info(ClientSession *session, cJSON *data) {
 void handle_attack_castle(ClientSession *session, cJSON *data) {
     // TV4: Implement here
     // 1. Lock g_game_state.state_mutex
-    // 2. Validate attacker has enough resources / attack power
-    // 3. Compare attack vs castle def_total
-    // 4. If win: change owner_team_id, broadcast EVENT_CASTLE_OCCUPIED
+    // 2. Vu khi nam trong Team.stock[]; ATK phai >= DEF cua lop ngoai cung
+    // 3. Pha dung mot lop moi lan. ATK thap hon thi tu choi, giu lai vu khi
+    // 4. Het lop thi mo cau hoi chiem thanh. Khong doi chu o lenh nay
     // 5. Unlock mutex
     (void)session; (void)data;
 }
 
 void handle_occupy_castle(ClientSession *session, cJSON *data) {
-    // TV4: Implement here
+    // TV4: Implement here.
+    // While holding state_mutex, after a successful capture call
+    // economy_on_castle_owner(castle_id, new_team_id) so gold starts
+    // from this moment. Pass -1 to clear gold when the castle is released.
     (void)session; (void)data;
+}
+
+void combat_prepare_castles(void) {
+    /* Placeholder ids. TV4 replaces this with a draw from the castle bank. */
+    for (int i = 0; i < CASTLE_COUNT; i++) {
+        g_game_state.castles[i].active_question_id = i + 1;
+    }
+}
+
+void handle_castle_question(ClientSession *session, cJSON *data) {
+    (void)data;
+    send_response(session, STATUS_ERROR,
+                  "Cau hoi lau dai dang duoc TV4 phat trien", NULL);
+}
+
+void handle_castle_answer(ClientSession *session, cJSON *data) {
+    (void)data;
+    send_response(session, STATUS_ERROR,
+                  "Chiem lau dai dang duoc TV4 phat trien", NULL);
 }
