@@ -58,3 +58,8 @@ void handle_kick_member(ClientSession *session, cJSON *data) {
     // TV2: Implement here
     (void)session; (void)data;
 }
+
+void handle_toggle_ready(ClientSession *session, cJSON *data) {
+    // TV2: Implement here
+    (void)session; (void)data;
+}
