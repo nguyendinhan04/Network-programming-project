@@ -5,9 +5,11 @@ paths:
         - TV3 - Economy & Resources
       summary: Bắt đầu trận đấu (START_GAME)
       description: |
-        Chủ phòng/đội trưởng yêu cầu bắt đầu trận đấu khi các điều kiện số lượng đội và trạng thái ready thỏa mãn.
-        - **Phân quyền:** Bắt buộc Leader (`role = LEADER`).
+        Chủ Lobby yêu cầu bắt đầu trận đấu. Chỉ chấp nhận khi Lobby có ít nhất 2 team,
+        mọi người chơi trong Lobby đã thuộc team và tất cả thành viên của mọi team đều Ready.
+        - **Phân quyền:** Chỉ chủ Lobby được gọi lệnh này.
       operationId: startGame
+      x-implementation-status: implemented
       requestBody:
         required: true
         content:
@@ -17,6 +19,7 @@ paths:
               required:
                 - cmd
                 - token
+                - data
               properties:
                 cmd:
                   type: string
@@ -24,13 +27,16 @@ paths:
                 token:
                   type: string
                   example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+                data:
+                  type: object
+                  additionalProperties: false
       responses:
         '200':
           description: Bắt đầu trận đấu thành công
         '403':
-          description: Không phải đội trưởng / host
+          description: Người gửi không phải chủ Lobby
         '409':
-          description: Trận đấu đã bắt đầu hoặc có đội chưa sẵn sàng
+          description: Trận đã bắt đầu, có dưới 2 team, người chơi chưa thuộc team hoặc có team chưa Ready
 
   /cmd/GET_QUESTION:
     post:

@@ -1,347 +1,813 @@
+# Implemented API for isolated Lobby and team management.
 paths:
   /cmd/LIST_LOBBIES:
     post:
       tags:
         - TV2 - Lobby & Team
-      summary: Lấy danh sách sảnh chờ (LIST_LOBBIES)
-      description: Lấy danh sách tất cả các phòng chơi đang có trên Server.
+      summary: Liệt kê các Lobby (LIST_LOBBIES)
+      description: Trả về mọi Lobby đang chờ. Số lượng Lobby không bị giới hạn; mỗi Lobby nhận tối đa 8 team.
       operationId: listLobbies
+      x-implementation-status: implemented
       requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-                - cmd
-                - token
-              properties:
-                cmd:
-                  type: string
-                  example: "LIST_LOBBIES"
-                token:
-                  type: string
-                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+        $ref: '#/components/requestBodies/ListLobbiesRequest'
       responses:
         '200':
-          description: Danh sách phòng chơi
+          description: Danh sách Lobby
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  status:
-                    type: integer
-                    example: 200
-                  msg:
-                    type: string
-                    example: "OK"
-                  data:
-                    type: object
-                    properties:
-                      lobbies:
-                        type: array
-                        items:
-                          type: object
-                          properties:
-                            lobby_id:
-                              type: integer
-                              example: 1
-                            lobby_name:
-                              type: string
-                              example: "Phong Dau Tap Su"
-                            host:
-                              type: string
-                              example: "alice"
-                            status:
-                              type: string
-                              enum: ["WAITING", "PLAYING", "FINISHED"]
-                              example: "WAITING"
-                            max_groups:
-                              type: integer
-                              example: 4
-                            current_groups:
-                              type: integer
-                              example: 2
-                            total_players:
-                              type: integer
-                              example: 5
+                $ref: '#/components/schemas/BaseResponse'
+              example:
+                status: 200
+                msg: "Danh sach Lobby"
+                data:
+                  lobbies:
+                    - lobby_id: 3
+                      lobby_name: "Phong Dau 101"
+                      owner: "alice"
+                      team_count: 2
+                      player_count: 5
+                      status: "WAITING"
+        '401':
+          description: Token thiếu hoặc không hợp lệ
 
   /cmd/CREATE_LOBBY:
     post:
       tags:
         - TV2 - Lobby & Team
-      summary: Tạo sảnh chơi mới (CREATE_LOBBY)
-      description: Người chơi khởi tạo một sảnh chơi riêng và trở thành host của phòng.
+      summary: Tạo Lobby (CREATE_LOBBY)
+      description: |
+        Tạo Lobby mới; người tạo trở thành chủ Lobby. Sau đó chủ Lobby tạo team riêng bằng
+        `CREATE_TEAM`. Chủ Lobby cũng là team leader của team mình tạo. Chỉ chủ Lobby được
+        bắt đầu trận khi có ít nhất 2 team, mọi người đã thuộc team và tất cả team đều Ready.
       operationId: createLobby
+      x-implementation-status: implemented
       requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-                - cmd
-                - token
-                - data
-              properties:
-                cmd:
-                  type: string
-                  example: "CREATE_LOBBY"
-                token:
-                  type: string
-                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
-                data:
-                  type: object
-                  required:
-                    - lobby_name
-                  properties:
-                    lobby_name:
-                      type: string
-                      example: "Phong Dau 101"
-                    max_groups:
-                      type: integer
-                      default: 4
-                      example: 4
+        $ref: '#/components/requestBodies/CreateLobbyRequest'
       responses:
         '200':
-          description: Tạo phòng thành công
+          description: Tạo Lobby thành công
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  status:
-                    type: integer
-                    example: 200
-                  msg:
-                    type: string
-                    example: "Tao lobby thanh cong"
-                  data:
-                    type: object
-                    properties:
-                      lobby_id:
-                        type: integer
-                        example: 3
-                      lobby_name:
-                        type: string
-                        example: "Phong Dau 101"
-                      host:
-                        type: string
-                        example: "alice"
-                      status:
-                        type: string
-                        example: "WAITING"
+                $ref: '#/components/schemas/BaseResponse'
+              example:
+                status: 200
+                msg: "Tao lobby thanh cong"
+                data:
+                  lobby_id: 3
+                  lobby_name: "Phong Dau 101"
+                  owner: "alice"
+                  status: "WAITING"
+        '400':
+          description: Tên Lobby không hợp lệ
+        '401':
+          description: Token thiếu hoặc không hợp lệ
 
   /cmd/JOIN_LOBBY:
     post:
       tags:
         - TV2 - Lobby & Team
-      summary: Tham gia vào sảnh chơi (JOIN_LOBBY)
+      summary: Tham gia Lobby (JOIN_LOBBY)
+      description: Tham gia một Lobby đang chờ; sau đó người chơi phải tạo hoặc gia nhập team trong Lobby đó.
       operationId: joinLobby
+      x-implementation-status: implemented
       requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-                - cmd
-                - token
-                - data
-              properties:
-                cmd:
-                  type: string
-                  example: "JOIN_LOBBY"
-                token:
-                  type: string
-                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
-                data:
-                  type: object
-                  required:
-                    - lobby_id
-                  properties:
-                    lobby_id:
-                      type: integer
-                      example: 3
+        $ref: '#/components/requestBodies/JoinLobbyRequest'
       responses:
         '200':
-          description: Tham gia phòng thành công
+          description: Tham gia Lobby thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BaseResponse'
+              example:
+                status: 200
+                msg: "Tham gia lobby thanh cong"
+                data:
+                  lobby_id: 3
+        '400':
+          description: lobby_id không hợp lệ
+        '401':
+          description: Token thiếu hoặc không hợp lệ
         '404':
-          description: Không tìm thấy sảnh chơi tương ứng
+          description: Không tìm thấy Lobby
         '409':
-          description: Sảnh đã đầy hoặc trận đấu đang diễn ra
+          description: Trận đấu đã bắt đầu hoặc người chơi đã ở trong Lobby khác
 
   /cmd/LEAVE_LOBBY:
     post:
       tags:
         - TV2 - Lobby & Team
-      summary: Rời khỏi sảnh chơi (LEAVE_LOBBY)
+      summary: Rời Lobby (LEAVE_LOBBY)
+      description: |
+        Rời team hiện tại rồi rời Lobby. Nếu chủ Lobby rời đi, chuyển quyền trước cho leader
+        team cũ; nếu team cũ không còn leader thì chuyển cho leader team kế tiếp theo thứ tự
+        danh sách (quay vòng về đầu danh sách nếu cần). Xóa Lobby khi team cuối cùng rời đi.
       operationId: leaveLobby
+      x-implementation-status: implemented
       requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-                - cmd
-                - token
-              properties:
-                cmd:
-                  type: string
-                  example: "LEAVE_LOBBY"
-                token:
-                  type: string
-                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
-                data:
-                  type: object
-                  properties:
-                    lobby_id:
-                      type: integer
-                      example: 3
+        $ref: '#/components/requestBodies/LeaveLobbyRequest'
       responses:
         '200':
-          description: Rời phòng thành công
+          description: Rời Lobby thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BaseResponse'
+              example:
+                status: 200
+                msg: "Da roi lobby"
+        '401':
+          description: Token thiếu hoặc không hợp lệ
+        '409':
+          description: Người chơi hiện không thuộc Lobby
 
-  /cmd/CREATE_GROUP:
+  /cmd/CREATE_TEAM:
     post:
       tags:
         - TV2 - Lobby & Team
-      summary: Tạo đội mới trong sảnh (CREATE_GROUP)
-      description: Tạo đội mới, người tạo tự động trở thành Leader của đội.
-      operationId: createGroup
+      summary: Tạo team trong Lobby hiện tại (CREATE_TEAM)
+      description: |
+        Người chơi chưa thuộc team tạo team mới trong Lobby hiện tại và trở thành team leader.
+        Mỗi Lobby tối đa 8 team; mỗi team tối đa 3 thành viên.
+      operationId: createTeam
+      x-implementation-status: implemented
       requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
+        $ref: '#/components/requestBodies/CreateTeamRequest'
+      responses:
+        '200':
+          description: Tạo team thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BaseResponse'
+              example:
+                status: 200
+                msg: "Tao doi thanh cong"
+                data:
+                  team_id: 12
+                  team_name: "Phoenix"
+                  member_count: 1
+                  is_ready: false
+                  members:
+                    - username: "alice"
+                      role: "LEADER"
+                      ready: false
+        '400':
+          description: team_name không hợp lệ
+        '401':
+          description: Token thiếu hoặc không hợp lệ
+        '409':
+          description: Người chơi đã thuộc team, Lobby đủ 8 team hoặc trận đã bắt đầu
+
+  /cmd/DISBAND_TEAM:
+    post:
+      tags:
+        - TV2 - Lobby & Team
+      summary: Giải tán team (DISBAND_TEAM)
+      description: |
+        Chỉ team leader được giải tán team. Các thành viên còn lại trở về trạng thái chưa thuộc team.
+        Nếu đây là team của chủ Lobby, quyền chủ chuyển cho leader team kế tiếp theo thứ tự danh sách
+        (quay vòng về đầu danh sách nếu cần); nếu không còn team nào thì Lobby bị xóa.
+      operationId: disbandTeam
+      x-implementation-status: implemented
+      requestBody:
+        $ref: '#/components/requestBodies/DisbandTeamRequest'
+      responses:
+        '200':
+          description: Giải tán team thành công
+        '401':
+          description: Token thiếu hoặc không hợp lệ
+        '403':
+          description: Người gửi không phải team leader
+        '409':
+          description: Người gửi không thuộc team hoặc trận đã bắt đầu
+
+  /cmd/LIST_TEAMS:
+    post:
+      tags:
+        - TV2 - Lobby & Team
+      summary: Liệt kê team trong Lobby hiện tại (LIST_TEAMS)
+      description: Trả về team_id, tên team, số thành viên, leader và trạng thái Ready của từng team.
+      operationId: listTeams
+      x-implementation-status: implemented
+      requestBody:
+        $ref: '#/components/requestBodies/ListTeamsRequest'
+      responses:
+        '200':
+          description: Danh sách team
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BaseResponse'
+              example:
+                status: 200
+                msg: "Danh sach doi"
+                data:
+                  teams:
+                    - team_id: 12
+                      team_name: "Phoenix"
+                      member_count: 2
+                      leader: "alice"
+                      is_ready: false
+        '401':
+          description: Token thiếu hoặc không hợp lệ
+
+  /cmd/LIST_MEMBERS:
+    post:
+      tags:
+        - TV2 - Lobby & Team
+      summary: Liệt kê thành viên của team (LIST_MEMBERS)
+      description: Nếu bỏ team_id, server trả thành viên team hiện tại của người gửi.
+      operationId: listMembers
+      x-implementation-status: implemented
+      requestBody:
+        $ref: '#/components/requestBodies/ListMembersRequest'
+      responses:
+        '200':
+          description: Chi tiết team và thành viên
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BaseResponse'
+              example:
+                status: 200
+                msg: "Danh sach thanh vien"
+                data:
+                  team_id: 12
+                  team_name: "Phoenix"
+                  member_count: 2
+                  is_ready: false
+                  members:
+                    - username: "alice"
+                      role: "LEADER"
+                      ready: false
+                    - username: "bob"
+                      role: "MEMBER"
+                      ready: true
+        '400':
+          description: team_id không hợp lệ hoặc không tìm thấy team
+        '401':
+          description: Token thiếu hoặc không hợp lệ
+
+  /cmd/REQUEST_JOIN:
+    post:
+      tags:
+        - TV2 - Lobby & Team
+      summary: Gửi yêu cầu vào team (REQUEST_JOIN)
+      description: Người chưa thuộc team gửi yêu cầu; server gửi sự kiện JOIN_REQUEST cho leader.
+      operationId: requestJoin
+      x-implementation-status: implemented
+      requestBody:
+        $ref: '#/components/requestBodies/RequestJoinRequest'
+      responses:
+        '200':
+          description: Đã gửi yêu cầu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BaseResponse'
+              example:
+                status: 200
+                msg: "Da gui yeu cau tham gia doi"
+                data:
+                  request_id: 27
+        '400':
+          description: team_id không hợp lệ hoặc không tìm thấy team
+        '401':
+          description: Token thiếu hoặc không hợp lệ
+        '409':
+          description: Người gửi đã thuộc team, team đầy, leader offline hoặc đã có yêu cầu đang chờ
+
+  /cmd/APPROVE_JOIN:
+    post:
+      tags:
+        - TV2 - Lobby & Team
+      summary: Duyệt hoặc từ chối yêu cầu vào team (APPROVE_JOIN)
+      description: Chỉ leader của team được quyết định yêu cầu; accept=true thêm người vào team.
+      operationId: approveJoin
+      x-implementation-status: implemented
+      requestBody:
+        $ref: '#/components/requestBodies/ApproveJoinRequest'
+      responses:
+        '200':
+          description: Yêu cầu được xử lý
+        '400':
+          description: request_id hoặc accept không hợp lệ
+        '401':
+          description: Token thiếu hoặc không hợp lệ
+        '403':
+          description: Người gửi không phải leader của team liên quan
+        '409':
+          description: Yêu cầu hết hiệu lực, người chơi không còn tự do hoặc team đã đầy
+
+  /cmd/INVITE_PLAYER:
+    post:
+      tags:
+        - TV2 - Lobby & Team
+      summary: Mời người chơi vào team (INVITE_PLAYER)
+      description: Chỉ leader được mời người đang online và chưa thuộc team; server gửi sự kiện TEAM_INVITE cho người được mời.
+      operationId: invitePlayer
+      x-implementation-status: implemented
+      requestBody:
+        $ref: '#/components/requestBodies/InvitePlayerRequest'
+      responses:
+        '200':
+          description: Đã gửi lời mời
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BaseResponse'
+              example:
+                status: 200
+                msg: "Da gui loi moi"
+                data:
+                  invite_id: 31
+        '400':
+          description: username không hợp lệ hoặc tự mời chính mình
+        '401':
+          description: Token thiếu hoặc không hợp lệ
+        '403':
+          description: Người gửi không phải team leader
+        '409':
+          description: Người được mời không online, đã thuộc team, team đầy hoặc đã có lời mời đang chờ
+
+  /cmd/RESPOND_INVITE:
+    post:
+      tags:
+        - TV2 - Lobby & Team
+      summary: Chấp nhận hoặc từ chối lời mời (RESPOND_INVITE)
+      description: Chỉ người nhận lời mời mới có thể phản hồi; accept=true thêm họ vào team.
+      operationId: respondInvite
+      x-implementation-status: implemented
+      requestBody:
+        $ref: '#/components/requestBodies/RespondInviteRequest'
+      responses:
+        '200':
+          description: Lời mời được xử lý
+        '400':
+          description: invite_id hoặc accept không hợp lệ
+        '401':
+          description: Token thiếu hoặc không hợp lệ
+        '409':
+          description: Lời mời không tồn tại, không thuộc người gửi, đã hết hiệu lực hoặc team đầy
+
+  /cmd/LEAVE_TEAM:
+    post:
+      tags:
+        - TV2 - Lobby & Team
+      summary: Rời team (LEAVE_TEAM)
+      description: |
+        Người chơi rời team hiện tại. Nếu leader rời, thành viên đầu tiên còn lại được làm leader.
+        Nếu người rời là chủ Lobby, quyền chủ chuyển cho leader mới của team cũ; nếu team rỗng,
+        chuyển cho leader team kế tiếp theo thứ tự danh sách (quay vòng về đầu danh sách nếu cần).
+        Xóa Lobby nếu team cuối cùng rời đi.
+      operationId: leaveTeam
+      x-implementation-status: implemented
+      requestBody:
+        $ref: '#/components/requestBodies/LeaveTeamRequest'
+      responses:
+        '200':
+          description: Rời team thành công
+        '401':
+          description: Token thiếu hoặc không hợp lệ
+        '409':
+          description: Người gửi không thuộc team hoặc trận đã bắt đầu
+
+  /cmd/KICK_MEMBER:
+    post:
+      tags:
+        - TV2 - Lobby & Team
+      summary: Xóa thành viên khỏi team (KICK_MEMBER)
+      description: Chỉ leader được kick thành viên khác trong cùng team; leader không thể tự kick mình.
+      operationId: kickMember
+      x-implementation-status: implemented
+      requestBody:
+        $ref: '#/components/requestBodies/KickMemberRequest'
+      responses:
+        '200':
+          description: Kick thành viên thành công
+        '400':
+          description: target không hợp lệ hoặc không thuộc team
+        '401':
+          description: Token thiếu hoặc không hợp lệ
+        '403':
+          description: Người gửi không phải team leader
+        '409':
+          description: Người gửi không thuộc team hoặc trận đã bắt đầu
+
+  /cmd/TOGGLE_READY:
+    post:
+      tags:
+        - TV2 - Lobby & Team
+      summary: Cập nhật Ready của bản thân (TOGGLE_READY)
+      description: |
+        Mỗi thành viên tự đặt trạng thái Ready của mình. Team chỉ Ready khi mọi thành viên
+        đều Ready. Chủ Lobby chỉ được Start khi có ít nhất 2 team, mọi người đã thuộc team
+        và tất cả team đều Ready; lệnh bắt đầu là START_GAME (TV3).
+      operationId: toggleReady
+      x-implementation-status: implemented
+      requestBody:
+        $ref: '#/components/requestBodies/ToggleReadyRequest'
+      responses:
+        '200':
+          description: Cập nhật Ready thành công
+        '400':
+          description: ready không phải boolean
+        '401':
+          description: Token thiếu hoặc không hợp lệ
+        '409':
+          description: Người gửi không thuộc team hoặc trận đã bắt đầu
+
+components:
+  requestBodies:
+    ListLobbiesRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ListLobbiesRequest'
+          example:
+            cmd: LIST_LOBBIES
+            token: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+            data: {}
+    CreateLobbyRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/CreateLobbyRequest'
+          example:
+            cmd: CREATE_LOBBY
+            token: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+            data:
+              lobby_name: "Phong Dau 101"
+    JoinLobbyRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/JoinLobbyRequest'
+          example:
+            cmd: JOIN_LOBBY
+            token: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+            data:
+              lobby_id: 3
+    LeaveLobbyRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/LeaveLobbyRequest'
+          example:
+            cmd: LEAVE_LOBBY
+            token: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+            data: {}
+    CreateTeamRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/CreateTeamRequest'
+          example:
+            cmd: CREATE_TEAM
+            token: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+            data:
+              team_name: "Phoenix"
+    DisbandTeamRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/DisbandTeamRequest'
+          example:
+            cmd: DISBAND_TEAM
+            token: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+            data: {}
+    ListTeamsRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ListTeamsRequest'
+          example:
+            cmd: LIST_TEAMS
+            token: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+            data: {}
+    ListMembersRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ListMembersRequest'
+          example:
+            cmd: LIST_MEMBERS
+            token: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+            data:
+              team_id: 12
+    RequestJoinRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RequestJoinRequest'
+          example:
+            cmd: REQUEST_JOIN
+            token: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+            data:
+              team_id: 12
+    ApproveJoinRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApproveJoinRequest'
+          example:
+            cmd: APPROVE_JOIN
+            token: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+            data:
+              request_id: 27
+              accept: true
+    InvitePlayerRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/InvitePlayerRequest'
+          example:
+            cmd: INVITE_PLAYER
+            token: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+            data:
+              username: "bob"
+    RespondInviteRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RespondInviteRequest'
+          example:
+            cmd: RESPOND_INVITE
+            token: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+            data:
+              invite_id: 31
+              accept: true
+    LeaveTeamRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/LeaveTeamRequest'
+          example:
+            cmd: LEAVE_TEAM
+            token: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+            data: {}
+    KickMemberRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/KickMemberRequest'
+          example:
+            cmd: KICK_MEMBER
+            token: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+            data:
+              target: "bob"
+    ToggleReadyRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ToggleReadyRequest'
+          example:
+            cmd: TOGGLE_READY
+            token: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+            data:
+              ready: true
+
+  schemas:
+    BaseAuthenticatedRequest:
+      type: object
+      required:
+        - cmd
+        - token
+        - data
+      properties:
+        cmd:
+          type: string
+        token:
+          type: string
+          format: uuid
+        data:
+          type: object
+
+    BaseResponse:
+      type: object
+      required:
+        - status
+        - msg
+      properties:
+        status:
+          type: integer
+          example: 200
+        msg:
+          type: string
+          example: "Thanh cong"
+        data:
+          type: object
+          nullable: true
+
+    EmptyCommandData:
+      type: object
+      maxProperties: 0
+      additionalProperties: false
+
+    ListLobbiesRequest:
+      allOf:
+        - $ref: '#/components/schemas/BaseAuthenticatedRequest'
+        - type: object
+          properties:
+            cmd:
+              const: LIST_LOBBIES
+            data:
+              $ref: '#/components/schemas/EmptyCommandData'
+    CreateLobbyRequest:
+      allOf:
+        - $ref: '#/components/schemas/BaseAuthenticatedRequest'
+        - type: object
+          properties:
+            cmd:
+              const: CREATE_LOBBY
+            data:
               type: object
-              required:
-                - cmd
-                - token
-                - data
+              required: [lobby_name]
               properties:
-                cmd:
+                lobby_name:
                   type: string
-                  example: "CREATE_GROUP"
-                token:
-                  type: string
-                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+    JoinLobbyRequest:
+      allOf:
+        - $ref: '#/components/schemas/BaseAuthenticatedRequest'
+        - type: object
+          properties:
+            cmd:
+              const: JOIN_LOBBY
+            data:
+              type: object
+              required: [lobby_id]
+              properties:
                 lobby_id:
                   type: integer
-                  example: 3
-                data:
-                  type: object
-                  required:
-                    - group_name
-                  properties:
-                    group_name:
-                      type: string
-                      example: "Phoenix"
-      responses:
-        '200':
-          description: Tạo đội thành công
-        '409':
-          description: Tên đội đã tồn tại trong sảnh hoặc sảnh đã đủ số lượng đội
-
-  /cmd/JOIN_GROUP:
-    post:
-      tags:
-        - TV2 - Lobby & Team
-      summary: Xin gia nhập đội (JOIN_GROUP)
-      operationId: joinGroup
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
+                  minimum: 1
+    LeaveLobbyRequest:
+      allOf:
+        - $ref: '#/components/schemas/BaseAuthenticatedRequest'
+        - type: object
+          properties:
+            cmd:
+              const: LEAVE_LOBBY
+            data:
+              $ref: '#/components/schemas/EmptyCommandData'
+    CreateTeamRequest:
+      allOf:
+        - $ref: '#/components/schemas/BaseAuthenticatedRequest'
+        - type: object
+          properties:
+            cmd:
+              const: CREATE_TEAM
+            data:
               type: object
-              required:
-                - cmd
-                - token
-                - data
+              required: [team_name]
               properties:
-                cmd:
+                team_name:
                   type: string
-                  example: "JOIN_GROUP"
-                token:
-                  type: string
-                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
-                data:
-                  type: object
-                  required:
-                    - group_id
-                  properties:
-                    group_id:
-                      type: integer
-                      example: 101
-      responses:
-        '200':
-          description: Gia nhập đội thành công
-        '409':
-          description: Đội đã đủ tối đa thành viên (tối đa 3 người/đội)
-
-  /cmd/LEAVE_GROUP:
-    post:
-      tags:
-        - TV2 - Lobby & Team
-      summary: Rời khỏi đội (LEAVE_GROUP)
-      operationId: leaveGroup
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
+                  minLength: 1
+                  maxLength: 31
+    DisbandTeamRequest:
+      allOf:
+        - $ref: '#/components/schemas/BaseAuthenticatedRequest'
+        - type: object
+          properties:
+            cmd:
+              const: DISBAND_TEAM
+            data:
+              $ref: '#/components/schemas/EmptyCommandData'
+    ListTeamsRequest:
+      allOf:
+        - $ref: '#/components/schemas/BaseAuthenticatedRequest'
+        - type: object
+          properties:
+            cmd:
+              const: LIST_TEAMS
+            data:
+              $ref: '#/components/schemas/EmptyCommandData'
+    ListMembersRequest:
+      allOf:
+        - $ref: '#/components/schemas/BaseAuthenticatedRequest'
+        - type: object
+          properties:
+            cmd:
+              const: LIST_MEMBERS
+            data:
               type: object
-              required:
-                - cmd
-                - token
               properties:
-                cmd:
-                  type: string
-                  example: "LEAVE_GROUP"
-                token:
-                  type: string
-                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
-      responses:
-        '200':
-          description: Rời đội thành công
-
-  /cmd/READY_GAME:
-    post:
-      tags:
-        - TV2 - Lobby & Team
-      summary: Đội trưởng báo sẵn sàng chơi (READY_GAME)
-      description: Chỉ có Leader của đội mới có quyền đổi trạng thái Ready của cả đội.
-      operationId: readyGame
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
+                team_id:
+                  type: integer
+                  minimum: 1
+    RequestJoinRequest:
+      allOf:
+        - $ref: '#/components/schemas/BaseAuthenticatedRequest'
+        - type: object
+          properties:
+            cmd:
+              const: REQUEST_JOIN
+            data:
               type: object
-              required:
-                - cmd
-                - token
-                - data
+              required: [team_id]
               properties:
-                cmd:
+                team_id:
+                  type: integer
+                  minimum: 1
+    ApproveJoinRequest:
+      allOf:
+        - $ref: '#/components/schemas/BaseAuthenticatedRequest'
+        - type: object
+          properties:
+            cmd:
+              const: APPROVE_JOIN
+            data:
+              type: object
+              required: [request_id, accept]
+              properties:
+                request_id:
+                  type: integer
+                  minimum: 1
+                accept:
+                  type: boolean
+    InvitePlayerRequest:
+      allOf:
+        - $ref: '#/components/schemas/BaseAuthenticatedRequest'
+        - type: object
+          properties:
+            cmd:
+              const: INVITE_PLAYER
+            data:
+              type: object
+              required: [username]
+              properties:
+                username:
                   type: string
-                  example: "READY_GAME"
-                token:
+                  minLength: 1
+                  maxLength: 31
+    RespondInviteRequest:
+      allOf:
+        - $ref: '#/components/schemas/BaseAuthenticatedRequest'
+        - type: object
+          properties:
+            cmd:
+              const: RESPOND_INVITE
+            data:
+              type: object
+              required: [invite_id, accept]
+              properties:
+                invite_id:
+                  type: integer
+                  minimum: 1
+                accept:
+                  type: boolean
+    LeaveTeamRequest:
+      allOf:
+        - $ref: '#/components/schemas/BaseAuthenticatedRequest'
+        - type: object
+          properties:
+            cmd:
+              const: LEAVE_TEAM
+            data:
+              $ref: '#/components/schemas/EmptyCommandData'
+    KickMemberRequest:
+      allOf:
+        - $ref: '#/components/schemas/BaseAuthenticatedRequest'
+        - type: object
+          properties:
+            cmd:
+              const: KICK_MEMBER
+            data:
+              type: object
+              required: [target]
+              properties:
+                target:
                   type: string
-                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
-                data:
-                  type: object
-                  required:
-                    - is_ready
-                  properties:
-                    is_ready:
-                      type: boolean
-                      example: true
-      responses:
-        '200':
-          description: Cập nhật trạng thái Ready thành công
-        '403':
-          description: Thành viên thông thường không có quyền Ready thay đội trưởng
+                  minLength: 1
+                  maxLength: 31
+    ToggleReadyRequest:
+      allOf:
+        - $ref: '#/components/schemas/BaseAuthenticatedRequest'
+        - type: object
+          properties:
+            cmd:
+              const: TOGGLE_READY
+            data:
+              type: object
+              required: [ready]
+              properties:
+                ready:
+                  type: boolean
