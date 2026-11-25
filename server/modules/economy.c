@@ -146,15 +146,7 @@ static Team *find_team(int team_id) {
             return &g_game_state.teams[i];
         }
     }
-    if (team_id < g_game_state.team_count) {
-        return &g_game_state.teams[team_id];
-    }
     return NULL;
-}
-
-static int team_index(const Team *team) {
-    if (!team) return -1;
-    return (int)(team - g_game_state.teams);
 }
 
 static int member_index(const Team *team, const char *username) {
@@ -196,9 +188,10 @@ static void reset_team_economy(Team *team) {
     }
 }
 
-static void reset_castles(void) {
+static void reset_castles(Lobby *lobby) {
+    if (!lobby) return;
     for (int i = 0; i < CASTLE_COUNT; i++) {
-        Castle *c = &g_game_state.castles[i];
+        Castle *c = &lobby->castles[i];
         c->castle_id = i + 1;
         c->owner_team_id = -1;
         c->def_total = 0;
@@ -208,27 +201,28 @@ static void reset_castles(void) {
         c->next_gold_at = 0;
         memset(c->def_layers, 0, sizeof(c->def_layers));
     }
-    combat_prepare_castles();
+    combat_prepare_castles(lobby->castles);
 }
 
-static void mark_sessions_in_game(void) {
+static void mark_sessions_in_game(int lobby_id) {
     ClientSession *all[MAX_CLIENTS];
     int count = 0;
     session_list_all(all, &count);
     for (int i = 0; i < count; i++) {
-        if (all[i]->team_id >= 0 && all[i]->state != STATE_UNAUTHENTICATED) {
+        if (all[i]->lobby_id == lobby_id && all[i]->team_id >= 0 &&
+            all[i]->state != STATE_UNAUTHENTICATED) {
             all[i]->state = STATE_IN_GAME;
         }
     }
 }
 
-static void mark_sessions_back_to_team(void) {
+static void mark_sessions_back_to_team(int lobby_id) {
     ClientSession *all[MAX_CLIENTS];
     int count = 0;
     session_list_all(all, &count);
     for (int i = 0; i < count; i++) {
-        if (all[i]->state == STATE_IN_GAME) {
-            all[i]->state = STATE_IN_TEAM;
+        if (all[i]->lobby_id == lobby_id && all[i]->state == STATE_IN_GAME) {
+            all[i]->state = all[i]->team_id >= 0 ? STATE_IN_TEAM : STATE_LOBBY;
         }
     }
 }
@@ -432,11 +426,12 @@ static cJSON *question_payload(const MineQuestion *q) {
     return o;
 }
 
-static cJSON *game_started_payload(void) {
+static cJSON *game_started_payload(const Lobby *lobby) {
     cJSON *o = cJSON_CreateObject();
     if (!o) return NULL;
-    cJSON_AddNumberToObject(o, "start_time", (double)g_game_state.start_time);
-    cJSON_AddNumberToObject(o, "end_time", (double)g_game_state.end_time);
+    cJSON_AddNumberToObject(o, "lobby_id", lobby->lobby_id);
+    cJSON_AddNumberToObject(o, "start_time", (double)lobby->start_time);
+    cJSON_AddNumberToObject(o, "end_time", (double)lobby->end_time);
     cJSON_AddNumberToObject(o, "duration_sec", GAME_DURATION_SEC);
     cJSON_AddNumberToObject(o, "tick_sec", TICK_INTERVAL_SEC);
     cJSON *sites = cJSON_CreateArray();
@@ -447,27 +442,43 @@ static cJSON *game_started_payload(void) {
     cJSON *castles = cJSON_CreateArray();
     for (int i = 0; i < CASTLE_COUNT; i++) {
         cJSON *c = cJSON_CreateObject();
-        cJSON_AddNumberToObject(c, "castle_id", g_game_state.castles[i].castle_id);
-        cJSON_AddNumberToObject(c, "owner_team_id", g_game_state.castles[i].owner_team_id);
-        cJSON_AddNumberToObject(c, "def_total", g_game_state.castles[i].def_total);
+        cJSON_AddNumberToObject(c, "castle_id", lobby->castles[i].castle_id);
+        cJSON_AddNumberToObject(c, "owner_team_id", lobby->castles[i].owner_team_id);
+        cJSON_AddNumberToObject(c, "def_total", lobby->castles[i].def_total);
         cJSON_AddItemToArray(castles, c);
     }
     cJSON_AddItemToObject(o, "castles", castles);
     return o;
 }
 
-static int playing_team_count(void) {
+static int playing_team_count(int lobby_id) {
     int n = 0;
     for (int i = 0; i < g_game_state.team_count; i++) {
-        if (g_game_state.teams[i].member_count > 0) n++;
+        if (g_game_state.teams[i].lobby_id == lobby_id &&
+            g_game_state.teams[i].member_count > 0) n++;
     }
     return n;
 }
 
-static int all_playing_teams_ready(void) {
+static int all_playing_teams_ready(int lobby_id) {
     for (int i = 0; i < g_game_state.team_count; i++) {
         Team *t = &g_game_state.teams[i];
-        if (t->member_count > 0 && !t->is_ready) return 0;
+        if (t->lobby_id == lobby_id && t->member_count > 0 && !t->is_ready) return 0;
+    }
+    return 1;
+}
+
+static int all_lobby_players_have_teams(int lobby_id) {
+    ClientSession *all[MAX_CLIENTS];
+    int count = 0;
+    session_list_all(all, &count);
+    for (int i = 0; i < count; ++i) {
+        ClientSession *player = all[i];
+        if (player->lobby_id != lobby_id ||
+            player->state == STATE_UNAUTHENTICATED) continue;
+        Team *team = find_team(player->team_id);
+        if (!team || team->lobby_id != lobby_id ||
+            member_index(team, player->username) < 0) return 0;
     }
     return 1;
 }
@@ -475,48 +486,78 @@ static int all_playing_teams_ready(void) {
 void handle_start_game(ClientSession *session, cJSON *data) {
     (void)data;
     if (!session) return;
-    if (session->team_id < 0) {
-        send_response(session, STATUS_FORBIDDEN, "Ban chua o trong doi", NULL);
+    if (session->lobby_id < 0) {
+        send_response(session, STATUS_FORBIDDEN, "Ban chua o trong Lobby", NULL);
         return;
     }
 
     ensure_questions();
 
     pthread_mutex_lock(&g_game_state.state_mutex);
-    if (g_game_state.is_running) {
+    Lobby *lobby = game_state_find_lobby(session->lobby_id);
+    if (!lobby) {
+        pthread_mutex_unlock(&g_game_state.state_mutex);
+        send_response(session, STATUS_CONFLICT, "Lobby khong con ton tai", NULL);
+        return;
+    }
+    Team *owner_team = find_team(session->team_id);
+    int owner_member_index = member_index(owner_team, session->username);
+    int owner_is_leader = owner_team && owner_team->lobby_id == lobby->lobby_id &&
+        owner_member_index >= 0 && owner_team->leader_idx >= 0 &&
+        owner_member_index == owner_team->leader_idx;
+    if (strcmp(lobby->owner_username, session->username) != 0 ||
+        !owner_is_leader) {
+        pthread_mutex_unlock(&g_game_state.state_mutex);
+        send_response(session, STATUS_FORBIDDEN, "Chi chu Lobby moi duoc bat dau tran", NULL);
+        return;
+    }
+    if (lobby->is_running) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
         send_response(session, STATUS_CONFLICT, "Tran dau da bat dau", NULL);
         return;
     }
-    if (playing_team_count() <= 0 || !all_playing_teams_ready()) {
+    int team_count = playing_team_count(lobby->lobby_id);
+    if (team_count < 2 || !all_lobby_players_have_teams(lobby->lobby_id) ||
+        !all_playing_teams_ready(lobby->lobby_id)) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
         send_response(session, STATUS_CONFLICT,
-                      "Can it nhat mot doi va moi doi co nguoi deu phai san sang", NULL);
+                      "Can it nhat 2 doi, moi nguoi phai thuoc team va cac team deu Ready", NULL);
         return;
     }
 
     for (int i = 0; i < g_game_state.team_count; i++) {
-        if (g_game_state.teams[i].member_count > 0) {
+        if (g_game_state.teams[i].lobby_id == lobby->lobby_id &&
+            g_game_state.teams[i].member_count > 0) {
             reset_team_economy(&g_game_state.teams[i]);
         }
     }
-    reset_castles();
+    reset_castles(lobby);
 
     time_t now = time(NULL);
-    g_game_state.start_time = now;
-    g_game_state.end_time = now + GAME_DURATION_SEC;
-    g_game_state.is_running = 1;
-    mark_sessions_in_game();
-
-    cJSON *payload = game_started_payload();
+    lobby->start_time = now;
+    lobby->end_time = now + GAME_DURATION_SEC;
+    lobby->is_running = 1;
+    cJSON *payload = game_started_payload(lobby);
+    cJSON *event = payload ? cJSON_Duplicate(payload, 1) : NULL;
+    if (!payload || !event) {
+        cJSON_Delete(payload);
+        cJSON_Delete(event);
+        lobby->is_running = 0;
+        lobby->start_time = 0;
+        lobby->end_time = 0;
+        pthread_mutex_unlock(&g_game_state.state_mutex);
+        send_response(session, STATUS_ERROR, "Khong tao duoc thong tin bat dau tran", NULL);
+        return;
+    }
+    mark_sessions_in_game(lobby->lobby_id);
+    int lobby_id = lobby->lobby_id;
     pthread_mutex_unlock(&g_game_state.state_mutex);
 
     log_event(LOG_ACTION, session->client_ip, session->username,
               "START_GAME end_time=%ld", (long)(now + GAME_DURATION_SEC));
 
-    cJSON *event = payload ? cJSON_Duplicate(payload, 1) : NULL;
     send_response(session, STATUS_OK, "Tran dau bat dau", payload);
-    if (event) broadcast_all(EVENT_GAME_STARTED, event);
+    broadcast_to_lobby(lobby_id, EVENT_GAME_STARTED, event);
 }
 
 /*
@@ -592,7 +633,7 @@ void handle_get_question(ClientSession *session, cJSON *data) {
 
     pthread_mutex_lock(&g_game_state.state_mutex);
     Team *team = find_team(session->team_id);
-    if (!team) {
+    if (!team || team->lobby_id != session->lobby_id) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
         send_response(session, STATUS_FORBIDDEN, "Ban chua o trong doi", NULL);
         return;
@@ -660,7 +701,7 @@ void handle_submit_answer(ClientSession *session, cJSON *data) {
 
     pthread_mutex_lock(&g_game_state.state_mutex);
     Team *team = find_team(session->team_id);
-    if (!team) {
+    if (!team || team->lobby_id != session->lobby_id) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
         send_response(session, STATUS_FORBIDDEN, "Ban chua o trong doi", NULL);
         return;
@@ -752,7 +793,7 @@ void handle_buy_item(ClientSession *session, cJSON *data) {
 
     pthread_mutex_lock(&g_game_state.state_mutex);
     Team *team = find_team(session->team_id);
-    if (!team) {
+    if (!team || team->lobby_id != session->lobby_id) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
         send_response(session, STATUS_FORBIDDEN, "Ban chua o trong doi", NULL);
         return;
@@ -789,7 +830,7 @@ void handle_get_resources(ClientSession *session, cJSON *data) {
 
     pthread_mutex_lock(&g_game_state.state_mutex);
     Team *mine_team = find_team(session->team_id);
-    if (!mine_team) {
+    if (!mine_team || mine_team->lobby_id != session->lobby_id) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
         send_response(session, STATUS_FORBIDDEN, "Ban chua o trong doi", NULL);
         return;
@@ -801,7 +842,7 @@ void handle_get_resources(ClientSession *session, cJSON *data) {
     if (payload && teams) {
         for (int i = 0; i < g_game_state.team_count; i++) {
             Team *t = &g_game_state.teams[i];
-            if (t->member_count <= 0) continue;
+            if (t->lobby_id != session->lobby_id || t->member_count <= 0) continue;
             cJSON *row = cJSON_CreateObject();
             cJSON_AddNumberToObject(row, "team_id", t->team_id);
             cJSON_AddStringToObject(row, "team_name", t->team_name);
@@ -853,12 +894,15 @@ static int score_equal(const Team *a, const Team *b) {
            a->resources.wood == b->resources.wood;
 }
 
-/* Caller holds state_mutex. Stops the match and builds MATCH_RESULT. */
-static cJSON *finish_match(void) {
+/* Caller holds state_mutex. Stops this lobby's match and builds MATCH_RESULT. */
+static cJSON *finish_match(Lobby *lobby) {
     int order[MAX_TEAMS];
     int n = 0;
     for (int i = 0; i < g_game_state.team_count; i++) {
-        if (g_game_state.teams[i].member_count > 0) order[n++] = i;
+        if (g_game_state.teams[i].lobby_id == lobby->lobby_id &&
+            g_game_state.teams[i].member_count > 0 && n < MAX_TEAMS) {
+            order[n++] = i;
+        }
     }
     for (int i = 0; i < n; i++) {
         for (int j = i + 1; j < n; j++) {
@@ -875,6 +919,7 @@ static cJSON *finish_match(void) {
     cJSON *payload = cJSON_CreateObject();
     cJSON *rankings = cJSON_CreateArray();
     if (payload && rankings) {
+        cJSON_AddNumberToObject(payload, "lobby_id", lobby->lobby_id);
         int rank = 0;
         for (int i = 0; i < n; i++) {
             Team *t = &g_game_state.teams[order[i]];
@@ -896,11 +941,15 @@ static cJSON *finish_match(void) {
         cJSON_Delete(rankings);
     }
 
-    g_game_state.is_running = 0;
+    lobby->is_running = 0;
     for (int i = 0; i < g_game_state.team_count; i++) {
-        g_game_state.teams[i].is_ready = 0;
+        if (g_game_state.teams[i].lobby_id == lobby->lobby_id) {
+            g_game_state.teams[i].is_ready = 0;
+            memset(g_game_state.teams[i].member_ready, 0,
+                   sizeof(g_game_state.teams[i].member_ready));
+        }
     }
-    mark_sessions_back_to_team();
+    mark_sessions_back_to_team(lobby->lobby_id);
     return payload;
 }
 
@@ -921,9 +970,15 @@ static void schedule_castle_gold(Castle *castle, int new_owner, time_t now) {
     castle->next_gold_at = now + TICK_INTERVAL_SEC;
 }
 
-void economy_on_castle_owner(int castle_id, int new_owner) {
+void economy_on_castle_owner(int lobby_id, int castle_id, int new_owner) {
     if (castle_id < 1 || castle_id > CASTLE_COUNT) return;
-    Castle *castle = &g_game_state.castles[castle_id - 1];
+    Lobby *lobby = game_state_find_lobby(lobby_id);
+    if (!lobby) return;
+    if (new_owner >= 0) {
+        Team *team = find_team(new_owner);
+        if (!team || team->lobby_id != lobby_id) return;
+    }
+    Castle *castle = &lobby->castles[castle_id - 1];
     castle->owner_team_id = new_owner;
     schedule_castle_gold(castle, new_owner, time(NULL));
 }
@@ -933,8 +988,19 @@ static void take_one_yield(time_t *deadline, time_t now) {
     *deadline = now + TICK_INTERVAL_SEC;
 }
 
-/* Caller holds state_mutex. Credits sites and castles whose own deadline is due. */
-static cJSON *apply_resource_tick(time_t now) {
+static int lobby_team_index(int lobby_id, int team_id) {
+    int index = 0;
+    for (int i = 0; i < g_game_state.team_count; ++i) {
+        if (g_game_state.teams[i].lobby_id != lobby_id ||
+            g_game_state.teams[i].member_count <= 0) continue;
+        if (g_game_state.teams[i].team_id == team_id) return index;
+        ++index;
+    }
+    return -1;
+}
+
+/* Caller holds state_mutex. Credits this lobby's due mines and castles. */
+static cJSON *apply_resource_tick(Lobby *lobby, time_t now) {
     int d_wood[MAX_TEAMS];
     int d_stone[MAX_TEAMS];
     int d_iron[MAX_TEAMS];
@@ -947,25 +1013,27 @@ static cJSON *apply_resource_tick(time_t now) {
 
     for (int ti = 0; ti < g_game_state.team_count; ti++) {
         Team *t = &g_game_state.teams[ti];
+        if (t->lobby_id != lobby->lobby_id || t->member_count <= 0) continue;
+        int local_index = lobby_team_index(lobby->lobby_id, t->team_id);
+        if (local_index < 0 || local_index >= MAX_TEAMS) continue;
         for (int s = 0; s < MINE_COUNT; s++) {
             TeamMine *m = &t->mines[s];
             if (!m->has_target || m->next_yield_at == 0 || m->unlock_at > now) continue;
             if (now < m->next_yield_at) continue;
             int y = yield_of(m->target);
-            if (m->target == RES_WOOD) d_wood[ti] += y;
-            else if (m->target == RES_STONE) d_stone[ti] += y;
-            else if (m->target == RES_IRON) d_iron[ti] += y;
+            if (m->target == RES_WOOD) d_wood[local_index] += y;
+            else if (m->target == RES_STONE) d_stone[local_index] += y;
+            else if (m->target == RES_IRON) d_iron[local_index] += y;
             take_one_yield(&m->next_yield_at, now);
             any = 1;
         }
     }
     for (int c = 0; c < CASTLE_COUNT; c++) {
-        Castle *castle = &g_game_state.castles[c];
+        Castle *castle = &lobby->castles[c];
         schedule_castle_gold(castle, castle->owner_team_id, now);
         if (castle->owner_team_id < 0 || castle->next_gold_at == 0) continue;
         if (now < castle->next_gold_at) continue;
-        Team *t = find_team(castle->owner_team_id);
-        int idx = team_index(t);
+        int idx = lobby_team_index(lobby->lobby_id, castle->owner_team_id);
         if (idx < 0 || idx >= MAX_TEAMS) continue;
         d_gold[idx] += YIELD_GOLD;
         take_one_yield(&castle->next_gold_at, now);
@@ -975,18 +1043,22 @@ static cJSON *apply_resource_tick(time_t now) {
 
     for (int ti = 0; ti < g_game_state.team_count; ti++) {
         Team *t = &g_game_state.teams[ti];
-        t->resources.wood += d_wood[ti];
-        t->resources.stone += d_stone[ti];
-        t->resources.iron += d_iron[ti];
-        t->resources.gold += d_gold[ti];
+        if (t->lobby_id != lobby->lobby_id || t->member_count <= 0) continue;
+        int local_index = lobby_team_index(lobby->lobby_id, t->team_id);
+        if (local_index < 0 || local_index >= MAX_TEAMS) continue;
+        t->resources.wood += d_wood[local_index];
+        t->resources.stone += d_stone[local_index];
+        t->resources.iron += d_iron[local_index];
+        t->resources.gold += d_gold[local_index];
     }
 
     cJSON *payload = cJSON_CreateObject();
     if (!payload) return NULL;
-    long elapsed = (long)(now - g_game_state.start_time);
-    long remaining = (long)(g_game_state.end_time - now);
+    long elapsed = (long)(now - lobby->start_time);
+    long remaining = (long)(lobby->end_time - now);
     if (elapsed < 0) elapsed = 0;
     if (remaining < 0) remaining = 0;
+    cJSON_AddNumberToObject(payload, "lobby_id", lobby->lobby_id);
     cJSON_AddNumberToObject(payload, "server_time", (double)now);
     cJSON_AddNumberToObject(payload, "elapsed_sec", (double)elapsed);
     cJSON_AddNumberToObject(payload, "remaining_sec", (double)remaining);
@@ -994,7 +1066,7 @@ static cJSON *apply_resource_tick(time_t now) {
     cJSON *teams = cJSON_CreateArray();
     for (int ti = 0; ti < g_game_state.team_count; ti++) {
         Team *t = &g_game_state.teams[ti];
-        if (t->member_count <= 0) continue;
+        if (t->lobby_id != lobby->lobby_id || t->member_count <= 0) continue;
         cJSON *row = cJSON_CreateObject();
         cJSON_AddNumberToObject(row, "team_id", t->team_id);
         cJSON_AddNumberToObject(row, "wood", t->resources.wood);
@@ -1002,10 +1074,15 @@ static cJSON *apply_resource_tick(time_t now) {
         cJSON_AddNumberToObject(row, "iron", t->resources.iron);
         cJSON_AddNumberToObject(row, "gold", t->resources.gold);
         cJSON *delta = cJSON_CreateObject();
-        cJSON_AddNumberToObject(delta, "wood", d_wood[ti]);
-        cJSON_AddNumberToObject(delta, "stone", d_stone[ti]);
-        cJSON_AddNumberToObject(delta, "iron", d_iron[ti]);
-        cJSON_AddNumberToObject(delta, "gold", d_gold[ti]);
+        int local_index = lobby_team_index(lobby->lobby_id, t->team_id);
+        if (local_index < 0 || local_index >= MAX_TEAMS) {
+            cJSON_Delete(row);
+            continue;
+        }
+        cJSON_AddNumberToObject(delta, "wood", d_wood[local_index]);
+        cJSON_AddNumberToObject(delta, "stone", d_stone[local_index]);
+        cJSON_AddNumberToObject(delta, "iron", d_iron[local_index]);
+        cJSON_AddNumberToObject(delta, "gold", d_gold[local_index]);
         cJSON_AddItemToObject(row, "delta", delta);
         cJSON_AddItemToArray(teams, row);
     }
@@ -1015,30 +1092,53 @@ static cJSON *apply_resource_tick(time_t now) {
 
 void *ticker_thread_func(void *arg) {
     (void)arg;
+    typedef struct {
+        int lobby_id;
+        const char *event_name;
+        cJSON *payload;
+    } PendingEvent;
     while (1) {
         sleep(TICK_SCAN_SEC);
 
-        cJSON *event = NULL;
-        const char *event_name = NULL;
-
         pthread_mutex_lock(&g_game_state.state_mutex);
-        if (g_game_state.is_running) {
-            time_t now = time(NULL);
-            if (g_game_state.end_time != 0 && now >= g_game_state.end_time) {
-                event = finish_match();
+        int capacity = g_game_state.lobby_count;
+        PendingEvent *events = capacity > 0
+            ? calloc((size_t)capacity, sizeof(*events)) : NULL;
+        int event_count = 0;
+        if (capacity > 0 && !events) {
+            log_event(LOG_ERROR, "0.0.0.0", "SYSTEM",
+                      "Khong cap phat duoc bo nho cho ticker events");
+        }
+        time_t now = time(NULL);
+        for (int i = 0; events && i < g_game_state.lobby_count; ++i) {
+            Lobby *lobby = &g_game_state.lobbies[i];
+            if (!lobby->is_running) continue;
+            cJSON *payload;
+            const char *event_name;
+            if (lobby->end_time != 0 && now >= lobby->end_time) {
+                payload = finish_match(lobby);
                 event_name = EVENT_MATCH_RESULT;
-                log_event(LOG_ACTION, "0.0.0.0", "SYSTEM", "MATCH_RESULT het %d giay",
-                          GAME_DURATION_SEC);
+                log_event(LOG_ACTION, "0.0.0.0", "SYSTEM",
+                          "MATCH_RESULT lobby=%d duration=%d",
+                          lobby->lobby_id, GAME_DURATION_SEC);
             } else {
-                event = apply_resource_tick(now);
+                payload = apply_resource_tick(lobby, now);
                 event_name = EVENT_RESOURCE_TICK;
+            }
+            if (payload) {
+                events[event_count].lobby_id = lobby->lobby_id;
+                events[event_count].event_name = event_name;
+                events[event_count].payload = payload;
+                ++event_count;
             }
         }
         pthread_mutex_unlock(&g_game_state.state_mutex);
 
-        if (event && event_name) {
-            broadcast_all(event_name, event);
+        for (int i = 0; i < event_count; ++i) {
+            broadcast_to_lobby(events[i].lobby_id, events[i].event_name,
+                               events[i].payload);
         }
+        free(events);
     }
     return NULL;
 }
