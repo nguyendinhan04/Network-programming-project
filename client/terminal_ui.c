@@ -19,15 +19,13 @@ void tui_print_header(void) {
     printf(ANSI_YELLOW "Go 'help' de xem danh sach cac lenh ho tro.\n" ANSI_RESET);
 }
 
-void tui_print_dashboard(GameState *state) {
-    if (!state) return;
-
+void tui_print_dashboard(int is_running) {
     printf(ANSI_BOLD ANSI_BLUE);
     printf("┌────────────────────────────────────────────────────────────────┐\n");
     printf("│                      BANG DIEU KHIEN TRAN DAU                  │\n");
     printf("├────────────────────────────────────────────────────────────────┤\n");
     printf("│ Trang thai: %s                                          │\n",
-           state->is_running ? ANSI_GREEN "DANG DIEN RA" ANSI_BLUE : ANSI_YELLOW "DANG O PHONG CHO" ANSI_BLUE);
+           is_running ? ANSI_GREEN "DANG DIEN RA" ANSI_BLUE : ANSI_YELLOW "DANG O PHONG CHO" ANSI_BLUE);
     printf("└────────────────────────────────────────────────────────────────┘\n");
     printf(ANSI_RESET);
 }
