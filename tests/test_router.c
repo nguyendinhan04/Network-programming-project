@@ -74,7 +74,6 @@ void test_access_control() {
     // Khởi tạo trạng thái game: chưa diễn ra
     memset(&g_game_state, 0, sizeof(g_game_state));
     pthread_mutex_init(&g_game_state.state_mutex, NULL);
-    g_game_state.is_running = 0;
 
     printf("[TEST 1] Kiểm tra gói tin thiếu trường 'cmd' ... ");
     cJSON *req1 = cJSON_Parse("{\"data\":\"hello\"}");
@@ -171,23 +170,56 @@ void test_access_control() {
     assert(has_token);
     printf("PASSED\n");
 
-    printf("[TEST 11] LOGOUT vô hiệu hóa token của session ... ");
+    printf("[TEST 11] DISBAND_TEAM chỉ dành cho Leader ... ");
+    char disband_request[128];
+    snprintf(disband_request, sizeof(disband_request),
+             "{\"cmd\":\"DISBAND_TEAM\",\"token\":\"%s\",\"data\":{}}",
+             session_ptr->token);
+    cJSON *req11 = cJSON_Parse(disband_request);
+    router_dispatch(session_ptr, req11);
+    cJSON_Delete(req11);
+    assert(read_response_status(sv[1]) == STATUS_FORBIDDEN);
+    printf("PASSED (403 Forbidden)\n");
+
+    printf("[TEST 12] RESPOND_INVITE được route tới handler ... ");
+    char respond_request[128];
+    snprintf(respond_request, sizeof(respond_request),
+             "{\"cmd\":\"RESPOND_INVITE\",\"token\":\"%s\",\"data\":{}}",
+             session_ptr->token);
+    cJSON *req12 = cJSON_Parse(respond_request);
+    router_dispatch(session_ptr, req12);
+    cJSON_Delete(req12);
+    assert(read_response_status(sv[1]) == STATUS_BAD_REQUEST);
+    printf("PASSED (Handler trả lỗi dữ liệu thiếu)\n");
+
+    printf("[TEST 13] TOGGLE_READY được route tới handler ... ");
+    char ready_request[128];
+    snprintf(ready_request, sizeof(ready_request),
+             "{\"cmd\":\"TOGGLE_READY\",\"token\":\"%s\",\"data\":{}}",
+             session_ptr->token);
+    cJSON *req13 = cJSON_Parse(ready_request);
+    router_dispatch(session_ptr, req13);
+    cJSON_Delete(req13);
+    assert(read_response_status(sv[1]) == STATUS_BAD_REQUEST);
+    printf("PASSED (Handler trả lỗi dữ liệu thiếu)\n");
+
+    printf("[TEST 14] LOGOUT vô hiệu hóa token của session ... ");
     char logout_request[128];
     snprintf(logout_request, sizeof(logout_request),
              "{\"cmd\":\"LOGOUT\",\"token\":\"%s\",\"data\":{}}",
              session_ptr->token);
-    cJSON *req11 = cJSON_Parse(logout_request);
-    router_dispatch(session_ptr, req11);
-    cJSON_Delete(req11);
+    cJSON *req14 = cJSON_Parse(logout_request);
+    router_dispatch(session_ptr, req14);
+    cJSON_Delete(req14);
     assert(read_response_status(sv[1]) == STATUS_OK);
     assert(session_ptr->token[0] == '\0');
     assert(session_ptr->state == STATE_UNAUTHENTICATED);
     printf("PASSED\n");
 
-    printf("[TEST 12] Legacy root payload bị từ chối ... ");
-    cJSON *req12 = cJSON_Parse("{\"cmd\":\"REGISTER\",\"data\":{},\"username\":\"legacyuser\",\"password\":\"123456\"}");
-    router_dispatch(session_ptr, req12);
-    cJSON_Delete(req12);
+    printf("[TEST 15] Legacy root payload bị từ chối ... ");
+    cJSON *req15 = cJSON_Parse("{\"cmd\":\"REGISTER\",\"data\":{},\"username\":\"legacyuser\",\"password\":\"123456\"}");
+    router_dispatch(session_ptr, req15);
+    cJSON_Delete(req15);
     assert(read_response_status(sv[1]) == STATUS_BAD_REQUEST);
     printf("PASSED (400 Bad Request)\n");
 
