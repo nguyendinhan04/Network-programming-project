@@ -102,6 +102,10 @@ static void draw_toast(const ClientView *view) {
 
 void ui_run(void) {
     InitWindow(UI_WIDTH, UI_HEIGHT, "Castle Wars");
+    if (!IsWindowReady()) {
+        fprintf(stderr, "Error: Could not initialize Raylib window. Make sure a graphical display (DISPLAY) is available.\n");
+        return;
+    }
     SetExitKey(KEY_NULL);
     SetTargetFPS(60);
 
