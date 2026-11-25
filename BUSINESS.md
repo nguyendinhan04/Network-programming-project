@@ -163,14 +163,14 @@ Ví dụ: thành có Fence, sau đó gắn Stone wall. Lớp ngoài là Stone wa
 
 ---
 
-## 5. Thông tin mọi đội đều thấy
+## 5. Thông tin các team trong Lobby đều thấy
 
-Mỗi đội xem được:
+Các team trong cùng Lobby xem được:
 
-- Kho gỗ, đá, sắt, vàng của mọi đội.
+- Kho gỗ, đá, sắt, vàng của mọi team trong Lobby.
 - Từng lâu đài: đội đang giữ, các lớp từ ngoài vào trong, DEF từng lớp. Không còn lớp thì DEF = 0 và câu hỏi đang mở.
 
-Tiến độ 6 bãi (mục tiêu đang đào, thời gian khóa, ai đang giữ bãi) chỉ cần hiện cho **đội mình**. Đội khác không tranh bãi đó.
+Tiến độ 6 bãi (mục tiêu đang đào, thời gian khóa, ai đang giữ bãi) chỉ cần hiện cho **team mình**. State và sự kiện của Lobby không hiển thị cho Lobby khác.
 
 ---
 
@@ -195,26 +195,29 @@ Nhóm đã chốt tiêu chí thứ tư là **gỗ**. Không thêm tài nguyên �
 Đăng ký / Đăng nhập
         │
         ▼
-Sảnh chờ ── đội tối đa 3 người, TV2 gán is_ready
+Chọn hoặc tạo Lobby ── mỗi Lobby tối đa 8 team, mỗi team tối đa 3 người
         │
         ▼
-START_GAME (đội trưởng)
+Tạo hoặc tham gia team trong Lobby; chủ Lobby là leader team mình tạo
+        │
+        ▼
+START_GAME (chủ Lobby, khi mọi team đã Ready)
   mỗi đội: resources = 0, stock = 0, 6 bãi trống
-  chung:    3 lâu đài trung lập, DEF = 0, mỗi lâu đài một câu
-  broadcast GAME_STARTED (start_time, end_time)
+  Lobby:    3 lâu đài trung lập, DEF = 0, mỗi lâu đài một câu
+  broadcast GAME_STARTED trong Lobby (start_time, end_time)
         │
         ├─ GET_QUESTION scope=mine → SUBMIT_ANSWER
-        │    đúng: bãi ra một loại mỗi 30 giây, broadcast MINE_UPDATE trong đội
+        │    đúng: bãi ra một loại mỗi 30 giây, broadcast MINE_UPDATE trong Lobby
         │    đổi loại: nộp câu của loại mới trên cùng bãi
         │    sai: khóa đúng bãi 120 giây, người đó nhận bãi trống khác
         ├─ BUY_ITEM bất kỳ lúc nào → cộng stock, trừ gỗ / đá / sắt
-        ├─ GET_RESOURCES: tài nguyên mọi đội; stock và 6 bãi chỉ của đội mình
+        ├─ GET_RESOURCES: tài nguyên, stock và bãi của các team trong Lobby
         ├─ Lâu đài DEF = 0: SUBMIT_ANSWER scope=castle, ai đúng trước chiếm ngay, đổi câu ngay
         ├─ Chủ thành EQUIP_DEFENSE ngay để đóng câu hỏi
         └─ ATTACK_CASTLE phá từng lớp ngoài vào trong, rồi mới đua câu
         │
         ▼
-Quét mỗi giây, cộng khi đến mốc riêng của bãi hoặc lâu đài: RESOURCE_TICK
+Quét mỗi giây, cộng khi đến mốc riêng của bãi hoặc lâu đài trong từng Lobby: RESOURCE_TICK
         │
         ▼
 now >= end_time → is_running = 0 → MATCH_RESULT
@@ -225,22 +228,24 @@ hạng: vàng → sắt → đá → gỗ
 
 ## 8. Việc từng phần phải làm
 
-### Sảnh và đội (TV2)
+### Sảnh và đội (TV2) — đã triển khai
 
-- Tạo đội, người tạo là đội trưởng. Tối đa 3 thành viên.
-- Xin vào, mời, duyệt, rời, kick, giải tán, xem danh sách đội và thành viên.
-- Một người chỉ ở một đội.
+- Người chơi chọn/tạo Lobby trước; số Lobby không giới hạn, mỗi Lobby tối đa 8 team.
+- Người tạo Lobby là chủ; họ tạo team riêng và trở thành team leader. Mỗi team tối đa 3 thành viên.
+- Người chơi trong cùng Lobby có thể xin vào, mời, duyệt, rời, kick, giải tán team, xem danh sách team/thành viên và tự cập nhật Ready.
+- Chủ Lobby được start khi Lobby có ít nhất 2 team, mọi người đã thuộc team và tất cả team Ready.
+- Team, sự kiện và trạng thái trận được cô lập theo Lobby; quyền chủ Lobby chuyển theo quy tắc khi chủ rời đi.
 
 ### Trận, mỏ, cửa hàng (TV3)
 
 Năm lệnh đã gắn trong `server/router.c`: `START_GAME`, `GET_QUESTION`, `SUBMIT_ANSWER`, `BUY_ITEM`, `GET_RESOURCES`. Field của từng lệnh nằm ở mục 11.
 
-- `START_GAME`: mọi đội có người đều `is_ready` (TV2 gán cờ này). Cấp 6 bãi trống mỗi đội, nạp 18 câu mỏ, reset kho, 3 lâu đài trung lập, gọi TV4 gắn câu đầu, broadcast `GAME_STARTED`.
-- `GET_QUESTION` / `SUBMIT_ANSWER` với `scope = "mine"`. Đúng thì đặt mục tiêu. Sai thì `unlock_at = now + 120`, gỡ người khỏi bãi, broadcast `MINE_UPDATE` trong đội. `scope = "castle"` chuyển cho TV4.
-- Quét mỗi giây: bãi đến `next_yield_at` thì cộng một suất và hẹn lại 30 giây. Lâu đài đến `next_gold_at` thì cộng 5 vàng. Có suất thì broadcast `RESOURCE_TICK`.
+- `START_GAME`: chủ Lobby bắt đầu khi có ít nhất 2 team, mọi người trong Lobby đã thuộc team và tất cả team đều `is_ready`. Reset state chỉ trong Lobby đó; broadcast `GAME_STARTED` cho các thành viên của Lobby.
+- `GET_QUESTION` / `SUBMIT_ANSWER` với `scope = "mine"`. Đúng thì đặt mục tiêu. Sai thì `unlock_at = now + 120`, gỡ người khỏi bãi, broadcast `MINE_UPDATE` trong Lobby. `scope = "castle"` chuyển cho TV4.
+- Quét mỗi giây theo từng Lobby: bãi đến `next_yield_at` thì cộng một suất và hẹn lại 30 giây. Lâu đài đến `next_gold_at` thì cộng 5 vàng. Có suất thì broadcast `RESOURCE_TICK` tới Lobby tương ứng.
 - `BUY_ITEM` theo bảng giá mục 4.3 và 4.4, cộng `stock`. Lệnh mua không bị chặn bởi trạng thái đang đào hay đang đánh.
-- `GET_RESOURCES`: tài nguyên mọi đội; `stock` và 6 bãi chỉ của đội người hỏi.
-- Hết 4 giờ: `is_running = 0`, broadcast `MATCH_RESULT` theo mục 6.
+- `GET_RESOURCES`: tài nguyên mọi team trong Lobby người hỏi; `stock` và 6 bãi chỉ của team người hỏi.
+- Hết 4 giờ: kết thúc trận của Lobby đó, broadcast `MATCH_RESULT` cho Lobby.
 
 ### Công và thủ thành (TV4)
 
@@ -273,12 +278,12 @@ Năm lệnh đã gắn trong `server/router.c`: `START_GAME`, `GET_QUESTION`, `S
 | Hai đội nộp đúng cùng lúc | Đội server xử lý trước chiếm. Đội sau bị từ chối vì câu đã đổi |
 | Sai câu lâu đài | Không chiếm, không đổi câu, không khóa người chơi |
 | Sai câu mỏ | Khóa đúng bãi 120 giây, bãi đó không sinh tài nguyên, người đó đào bãi khác được |
-| Cờ sẵn sàng | TV2 gán `Team.is_ready`. `START_GAME` đọc cờ, không tự đặt |
+| Cờ sẵn sàng | TV2 cập nhật `Team.is_ready` khi mọi thành viên của team Ready. `START_GAME` đọc cờ, không tự đặt |
 | Thành vừa chiếm, DEF = 0 | Đội khác được đua câu mới ngay |
 | Thành còn tường | Phải phá hết lớp rồi mới được nộp câu |
 | Hành động song song | Đào, mua, gắn, bắn, nộp câu thành không chặn nhau |
 | Ai được mua, trả lời, bắn, gắn | Mọi thành viên. Kho là của đội |
-| Ai bắt đầu trận | Đội trưởng, khi mọi đội tham chiến đã sẵn sàng |
+| Ai bắt đầu trận | Chủ Lobby, khi có ít nhất 2 team, không còn người chơi chưa có team và tất cả team Ready |
 | Thắng sớm | Không có |
 | Hạng | Vàng, rồi sắt, rồi đá, rồi gỗ. Hòa cả bốn thì đồng hạng |
 | Thời điểm cộng tài nguyên | 30 giây sau khi mở bãi, đổi loại, hoặc chiếm thành. Đúng lại cùng loại thì giữ mốc cũ |
@@ -315,7 +320,7 @@ Trả lời người gửi:
 {"event": "RESOURCE_TICK", "payload": {}}
 ```
 
-`status` dùng 200, 400, 403, 409, 500. Router đã chặn sẵn: `START_GAME` cần đội trưởng đã đăng nhập; bốn lệnh còn lại cần `is_running == 1`.
+`status` dùng 200, 400, 403, 409, 500. Router xác thực session; handler của `START_GAME` xác nhận người gửi là chủ Lobby. Bốn lệnh chơi còn lại cần trận trong Lobby người gửi đang chạy.
 
 ### 11.1. Biến trên đội
 
@@ -331,13 +336,13 @@ typedef struct {
 
 `Team` thêm `TeamMine mines[6]` và `int stock[ITEM_COUNT]`. `ItemId` dùng chung với TV4: `fence`, `wood_wall`, `stone_wall`, `legend_wall`, `ballista`, `catapult`, `cannon`.
 
-`GameState` giữ `is_running`, `start_time`, và thêm `end_time = start_time + 14400`.
+Mỗi Lobby giữ `is_running`, `start_time`, `end_time = start_time + 14400`, cùng team, tài nguyên, mỏ và lâu đài riêng.
 
 18 câu mỏ trong `questions.json`, khóa `(site_id, resource)`. `answer` là chỉ số 0..3 và không gửi xuống client. Câu lâu đài nằm cùng file dưới khóa `castles`; TV4 rút câu, TV3 chỉ gọi hàm gắn câu đầu lúc start.
 
 ### 11.2. START_GAME
 
-`data` trống. Thành công thì trả cho đội trưởng và `broadcast_all("GAME_STARTED", cùng payload)`:
+`data` trống. Thành công thì trả cho chủ Lobby và broadcast `GAME_STARTED` tới các thành viên của Lobby:
 
 ```json
 {
@@ -352,9 +357,9 @@ typedef struct {
 }
 ```
 
-409 khi trận đã chạy hoặc còn đội chưa `is_ready`.
+Chủ Lobby chỉ start khi Lobby có ít nhất hai team, không còn người chơi chưa thuộc team và mọi team đều `is_ready`. Trận đã chạy hoặc chưa đủ điều kiện thì trả 409.
 
-Trong một lần giữ `state_mutex`: kho tài nguyên và `stock` về 0; mỗi đội 6 bãi trống; 3 lâu đài trung lập, hết lớp tường; gọi TV4 gắn câu đầu; `is_running = 1`; thành viên sang `STATE_IN_GAME`.
+Trong một lần giữ `state_mutex`: chỉ state của Lobby đó được reset; tài nguyên và `stock` về 0; mỗi team có 6 bãi trống; 3 lâu đài trung lập, hết lớp tường; `is_running = 1`; thành viên trong Lobby sang `STATE_IN_GAME`.
 
 ### 11.3. GET_QUESTION và SUBMIT_ANSWER
 

@@ -57,14 +57,28 @@ paths:
     $ref: './lobby_team.yaml#/paths/~1cmd~1JOIN_LOBBY'
   /cmd/LEAVE_LOBBY:
     $ref: './lobby_team.yaml#/paths/~1cmd~1LEAVE_LOBBY'
-  /cmd/CREATE_GROUP:
-    $ref: './lobby_team.yaml#/paths/~1cmd~1CREATE_GROUP'
-  /cmd/JOIN_GROUP:
-    $ref: './lobby_team.yaml#/paths/~1cmd~1JOIN_GROUP'
-  /cmd/LEAVE_GROUP:
-    $ref: './lobby_team.yaml#/paths/~1cmd~1LEAVE_GROUP'
-  /cmd/READY_GAME:
-    $ref: './lobby_team.yaml#/paths/~1cmd~1READY_GAME'
+  /cmd/CREATE_TEAM:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1CREATE_TEAM'
+  /cmd/DISBAND_TEAM:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1DISBAND_TEAM'
+  /cmd/LIST_TEAMS:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1LIST_TEAMS'
+  /cmd/LIST_MEMBERS:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1LIST_MEMBERS'
+  /cmd/REQUEST_JOIN:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1REQUEST_JOIN'
+  /cmd/APPROVE_JOIN:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1APPROVE_JOIN'
+  /cmd/INVITE_PLAYER:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1INVITE_PLAYER'
+  /cmd/RESPOND_INVITE:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1RESPOND_INVITE'
+  /cmd/LEAVE_TEAM:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1LEAVE_TEAM'
+  /cmd/KICK_MEMBER:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1KICK_MEMBER'
+  /cmd/TOGGLE_READY:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1TOGGLE_READY'
 
   # TV3 - Economy & Resources
   /cmd/START_GAME:
@@ -97,6 +111,12 @@ paths:
     $ref: './events.yaml#/paths/~1events~1CASTLE_OCCUPIED'
   /events/LOBBY_UPDATED:
     $ref: './events.yaml#/paths/~1events~1LOBBY_UPDATED'
+  /events/JOIN_REQUEST:
+    $ref: './events.yaml#/paths/~1events~1JOIN_REQUEST'
+  /events/TEAM_INVITE:
+    $ref: './events.yaml#/paths/~1events~1TEAM_INVITE'
+  /events/TEAM_UPDATE:
+    $ref: './events.yaml#/paths/~1events~1TEAM_UPDATE'
 
 components:
   schemas:

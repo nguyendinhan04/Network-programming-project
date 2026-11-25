@@ -88,8 +88,9 @@ paths:
       tags:
         - Server Push Events
       summary: Sự kiện thông tin phòng thay đổi (LOBBY_UPDATED)
-      description: Bắn sự kiện khi có người vào/rời phòng, tạo đội mới hoặc đội đổi trạng thái sẵn sàng.
+      description: Server thông báo thay đổi danh sách/trạng thái Lobby để client cập nhật sảnh.
       operationId: eventLobbyUpdated
+      x-implementation-status: implemented
       responses:
         '200':
           description: Cập nhật phòng
@@ -113,3 +114,143 @@ paths:
                       total_players:
                         type: integer
                         example: 6
+
+  /events/JOIN_REQUEST:
+    get:
+      tags:
+        - Server Push Events
+      summary: Có người yêu cầu gia nhập team (JOIN_REQUEST)
+      description: Server gửi riêng cho team leader khi có người chơi gửi REQUEST_JOIN.
+      operationId: eventJoinRequest
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: Payload của yêu cầu tham gia
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [event, payload]
+                properties:
+                  event:
+                    type: string
+                    const: JOIN_REQUEST
+                  payload:
+                    type: object
+                    required: [request_id, team_id, team_name, username]
+                    properties:
+                      request_id:
+                        type: integer
+                        example: 27
+                      team_id:
+                        type: integer
+                        example: 12
+                      team_name:
+                        type: string
+                        example: "Phoenix"
+                      username:
+                        type: string
+                        example: "bob"
+
+  /events/TEAM_INVITE:
+    get:
+      tags:
+        - Server Push Events
+      summary: Nhận lời mời vào team (TEAM_INVITE)
+      description: Server gửi riêng cho người chơi được mời bởi team leader.
+      operationId: eventTeamInvite
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: Payload của lời mời
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [event, payload]
+                properties:
+                  event:
+                    type: string
+                    const: TEAM_INVITE
+                  payload:
+                    type: object
+                    required: [invite_id, team_id, team_name, leader]
+                    properties:
+                      invite_id:
+                        type: integer
+                        example: 31
+                      team_id:
+                        type: integer
+                        example: 12
+                      team_name:
+                        type: string
+                        example: "Phoenix"
+                      leader:
+                        type: string
+                        example: "alice"
+
+  /events/TEAM_UPDATE:
+    get:
+      tags:
+        - Server Push Events
+      summary: Cập nhật trạng thái team (TEAM_UPDATE)
+      description: |
+        Server phát khi team được tạo, có thành viên vào/rời/kick, giải tán hoặc đổi Ready.
+        Payload khi cập nhật team gồm thông tin team và action; khi giải tán chỉ gồm team_id,
+        team_name và action. Event được gửi tới các thành viên của Lobby tương ứng.
+      operationId: eventTeamUpdate
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: Payload cập nhật team
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [event, payload]
+                properties:
+                  event:
+                    type: string
+                    const: TEAM_UPDATE
+                  payload:
+                    type: object
+                    required: [team_id, team_name, action]
+                    properties:
+                      team_id:
+                        type: integer
+                        example: 12
+                      team_name:
+                        type: string
+                        example: "Phoenix"
+                      action:
+                        type: string
+                        enum:
+                          - CREATED
+                          - MEMBER_JOINED
+                          - MEMBER_LEFT
+                          - DISBANDED
+                          - MEMBER_KICKED
+                          - READY_CHANGED
+                        example: READY_CHANGED
+                      member_count:
+                        type: integer
+                        example: 2
+                      is_ready:
+                        type: boolean
+                        example: false
+                      members:
+                        type: array
+                        items:
+                          type: object
+                          required: [username, role, ready]
+                          properties:
+                            username:
+                              type: string
+                              example: "alice"
+                            role:
+                              type: string
+                              enum: [LEADER, MEMBER]
+                              example: LEADER
+                            ready:
+                              type: boolean
+                              example: true

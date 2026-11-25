@@ -29,7 +29,7 @@ Server đẩy sự kiện:
 | 200 | Lệnh hợp lệ. Câu mỏ trả lời sai vẫn là 200. `data.correct` mới là kết quả chấm |
 | 400 | Thiếu field, sai kiểu, `scope` hoặc `item` lạ |
 | 401 | Chưa đăng nhập, hoặc token không khớp phiên |
-| 403 | Không phải đội trưởng, chưa có đội, hoặc bãi đang khóa |
+| 403 | Không đủ quyền, chưa có team, hoặc bãi đang khóa |
 | 409 | Trùng trạng thái: trận đã chạy, chưa ready, đang giữ bãi khác, không đủ tài nguyên |
 | 500 | Không tạo được JSON, hoặc nhánh lâu đài TV4 chưa làm |
 
@@ -37,7 +37,7 @@ Router chặn trước khi vào handler:
 
 | Lệnh | Đăng nhập | Đội trưởng | Trận đang chạy |
 |---|---|---|---|
-| `START_GAME` | có | có | không yêu cầu |
+| `START_GAME` | có | Chủ Lobby (được kiểm tra trong handler) | không yêu cầu |
 | `GET_QUESTION` | có | không | `is_running == 1` |
 | `SUBMIT_ANSWER` | có | không | `is_running == 1` |
 | `BUY_ITEM` | có | không | `is_running == 1` |
@@ -56,7 +56,7 @@ Router chặn trước khi vào handler:
 | `CASTLE_COUNT` | 3 |
 | `MINE_LOCK_SEC` | 120 |
 | `YIELD_WOOD` / `YIELD_STONE` / `YIELD_IRON` / `YIELD_GOLD` | 30 / 15 / 5 / 5 |
-| `MAX_TEAMS` | 10 |
+| `MAX_TEAMS` | 8 team mỗi Lobby |
 | `MAX_MEMBERS_PER_TEAM` | 3 |
 
 Một luồng quét mỗi giây. Mỗi bãi và mỗi lâu đài tự giữ mốc cộng kế tiếp. Đúng hạn thì cộng một suất rồi đặt mốc mới là `now + 30`. Vòng quét bị trễ vẫn chỉ cộng một suất, không cộng bù các suất đã lỡ.
@@ -70,6 +70,7 @@ Một luồng quét mỗi giây. Mỗi bãi và mỗi lâu đài tự giữ mố
 | Biến | Kiểu | Ai ghi |
 |---|---|---|
 | `team_id` | int | TV2. `session->team_id` phải trùng giá trị này |
+| `lobby_id` | int | TV2. Team thuộc đúng một Lobby |
 | `team_name` | char[32] | TV2 |
 | `members[][]` | username | TV2. Handler mỏ tìm người chơi trong mảng này |
 | `member_count` | int | TV2. Đội `member_count == 0` không vào trận và không có trong bảng tài nguyên |
@@ -77,7 +78,7 @@ Một luồng quét mỗi giây. Mỗi bãi và mỗi lâu đài tự giữ mố
 | `resources.wood/stone/iron/gold` | int | TV3. Mua trừ gỗ, đá, sắt. Tick cộng cả bốn |
 | `stock[ITEM_COUNT]` | int | TV3 cộng khi mua. TV4 trừ khi gắn tường hoặc bắn |
 | `mines[6]` | `TeamMine` | TV3. Mỗi đội một bản sao, không tranh với đội khác |
-| `is_ready` | int | TV2 đặt 1. `START_GAME` chỉ đọc. Hết trận TV3 xóa về 0 |
+| `is_ready` | int | TV2 tính từ trạng thái Ready của mọi thành viên. `START_GAME` chỉ đọc |
 
 `TeamMine`
 
@@ -94,14 +95,12 @@ Một luồng quét mỗi giây. Mỗi bãi và mỗi lâu đài tự giữ mố
 
 | Biến | Ý nghĩa |
 |---|---|
-| `is_running` | 1 khi trận đang diễn ra. Hết giờ thì về 0 và router từ chối lệnh chơi |
-| `start_time`, `end_time` | Unix time. `end_time = start_time + 14400` |
-| `castles[3].castle_id` | 1..3 |
-| `castles[3].owner_team_id` | −1 là trung lập. TV4 đổi chủ qua `economy_on_castle_owner` |
-| `castles[3].gold_owner_id` | Đội mà lịch vàng đang tính cho. −1 là không có lịch |
-| `castles[3].next_gold_at` | 0 là chưa hẹn. Khác 0 là thời điểm cộng 5 vàng kế tiếp |
-| `castles[3].def_total`, `def_layers`, `def_layer_count` | TV4 |
-| `castles[3].active_question_id` | TV4. Lúc start được gán tạm 1, 2, 3 |
+| `lobbies[]` | Mỗi Lobby giữ `is_running`, thời gian trận, danh sách team và ba lâu đài riêng; state trận không dùng chung giữa các Lobby |
+| `Lobby.is_running` | 1 khi trận trong Lobby đang diễn ra. Hết giờ thì về 0 và các lệnh chơi của Lobby bị từ chối |
+| `Lobby.start_time`, `Lobby.end_time` | Unix time. `end_time = start_time + 14400` |
+| `Lobby.castles[3]` | Ba lâu đài riêng cho trận của Lobby |
+| `Castle.owner_team_id`, `gold_owner_id`, `next_gold_at` | Chủ thành và lịch vàng, tách biệt theo Lobby |
+| `Castle.def_total`, `def_layers`, `def_layer_count`, `active_question_id` | Trạng thái phòng thủ/câu hỏi của từng lâu đài trong Lobby |
 
 `stock` theo `ItemId`: `fence`, `wood_wall`, `stone_wall`, `legend_wall`, `ballista`, `catapult`, `cannon`.
 
@@ -118,6 +117,7 @@ Trạng thái một bãi trên dây là chuỗi:
 ## Logic đang chạy
 
 - Mỗi người chỉ giữ một bãi đang `active`. Xin câu hoặc nộp đáp án ở bãi khác thì 409.
+- Team, tài nguyên, bãi mỏ, lâu đài, ticker và kết quả trận được cô lập theo Lobby.
 - Một bãi chỉ ra một loại. Nộp đúng câu loại mới thì đổi `target` ngay và đặt `next_yield_at = now + 30`. Loại cũ dừng ngay, loại mới được cộng lần đầu sau 30 giây.
 - Nộp lại đúng cùng loại trên bãi đang chạy thì giữ nguyên `next_yield_at`.
 - Sai: `has_target = 0`, `miner_idx = -1`, `next_yield_at = 0`, `unlock_at = now + 120`. Hết khóa bãi vẫn trống cho đến câu đúng mới.
@@ -127,19 +127,17 @@ Trạng thái một bãi trên dây là chuỗi:
 
 Chưa làm, thuộc TV4: đua câu lâu đài, đổi câu khi chiếm, gắn tường, phá lớp DEF, trừ `stock` khi dùng đồ.
 
-Chưa làm, thuộc TV2: tạo đội và gán `is_ready`. Không có đội ready thì `START_GAME` trả 409.
-
 ---
 
 ## START_GAME
 
 Không có field trong `data`.
 
-Điều kiện ghi trạng thái: người gửi có `team_id >= 0`, `is_running == 0`, có ít nhất một đội `member_count > 0`, và mọi đội đó có `is_ready == 1`.
+Điều kiện ghi trạng thái: người gửi là chủ Lobby, trận trong Lobby chưa chạy, có ít nhất 2 team, không còn người chơi trong Lobby chưa thuộc team và tất cả team đều Ready.
 
-Khi thành công, với mỗi đội có người: `resources` và `stock` về 0, sáu bãi về trống (`miner_idx = -1`, `has_target = 0`, `unlock_at = 0`). Ba lâu đài về trung lập, `def_total = 0`, không còn lớp tường. `is_running = 1`. Mọi session đã đăng nhập và có đội chuyển sang `STATE_IN_GAME`.
+Khi thành công, state chỉ reset trong Lobby được bắt đầu: tài nguyên và `stock` về 0, sáu bãi mỗi team về trống, ba lâu đài về trung lập, `def_total = 0`, không còn lớp tường. `is_running = 1` cho Lobby đó; các session thuộc Lobby chuyển sang `STATE_IN_GAME`.
 
-Trả cho đội trưởng, status 200, `msg` là `Tran dau bat dau`. Cùng object được `broadcast_all` với event `GAME_STARTED`.
+Trả cho chủ Lobby, status 200, `msg` là `Tran dau bat dau`. Event `GAME_STARTED` được broadcast tới các thành viên của Lobby đó.
 
 ```json
 {
@@ -380,7 +378,7 @@ Ghi `is_running = 0`, mọi `Team.is_ready = 0`, mọi session `STATE_IN_GAME` v
 
 Hạng chỉ các đội `member_count > 0`. So vàng, rồi sắt, rồi đá, rồi gỗ. Hai đội bằng cả bốn thì cùng `rank`. Đội khác điểm tiếp theo nhận `rank` bằng vị trí 1-based của mình, nên hai đội hạng 1 thì đội sau là hạng 3.
 
-`broadcast_all`:
+Broadcast tới các thành viên của Lobby có trận kết thúc:
 
 ```json
 {
@@ -402,7 +400,7 @@ Hạng chỉ các đội `member_count > 0`. So vàng, rồi sắt, rồi đá, 
 
 ## Việc đội khác phải khớp
 
-- TV2 gán `Team.team_id` và `session->team_id` bằng cùng một số. Tìm đội ưu tiên đúng `team_id`. Nếu không thấy, server dùng số đó như chỉ số mảng `teams[]`.
-- TV2 gán `is_ready` trước khi đội trưởng gọi `START_GAME`. Username trong `members[]` phải đúng user đang nộp câu, nếu không server trả `Ban khong thuoc doi nay`.
-- TV4 khi đổi chủ thành gọi `economy_on_castle_owner(castle_id, team_id)` trong lúc đang giữ `state_mutex`. `castle_id` là 1..3. Trả thành về trung lập thì gọi với `-1`. Gắn tường và bắn thì trừ `Team.stock[]`.
+- TV2 gán `Team.team_id`, `Team.lobby_id`, `session->team_id` và `session->lobby_id` nhất quán. Team ID duy nhất toàn server; state trận được tra cứu theo Lobby.
+- TV2 cập nhật `Team.is_ready` từ trạng thái Ready của từng thành viên. Chỉ chủ Lobby được gọi `START_GAME`; người chơi chưa thuộc team sẽ khiến Lobby chưa đủ điều kiện start.
+- TV4 khi đổi chủ thành gọi `economy_on_castle_owner(lobby_id, castle_id, team_id)` trong lúc đang giữ `state_mutex`. `castle_id` là 1..3. Trả thành về trung lập thì gọi với `-1`. Gắn tường và bắn thì trừ `Team.stock[]`.
 - TV4 thay thân `combat_prepare_castles`, `handle_castle_question`, `handle_castle_answer`.
