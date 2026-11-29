@@ -23,3 +23,6 @@ bin/
 
 # macOS
 .DS_Store
+
+# Local TV4 documentation
+/doc/
