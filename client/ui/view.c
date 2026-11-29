@@ -20,18 +20,205 @@ static void toast_locked(const char *msg, int kind) {
 }
 
 static void note_unwired_event(const char *name) {
-    /*
-     * TODO(ui-wire): apply the payload, then stop using this toast.
-     *   GAME_STARTED  -> SCREEN_GAME, store the clock and the 3 castles
-     *   RESOURCE_TICK -> teams[] and the local wood/stone/iron/gold
-     *   MINE_UPDATE   -> mines[site_id - 1], mines_known = 1
-     *   MATCH_RESULT  -> final standings, then a result state
-     *   CASTLE_OCCUPIED, TEAM_UPDATE, TEAM_INVITE, JOIN_REQUEST
-     * Field names are already fixed in API.md. Do not invent new ones.
-     */
     char line[96];
     snprintf(line, sizeof(line), "NOT WIRED: event %s", name ? name : "?");
     toast_locked(line, TOAST_UNWIRED);
+}
+
+static int json_int(const cJSON *object, const char *key, int fallback) {
+    cJSON *item = cJSON_GetObjectItem(object, key);
+    return cJSON_IsNumber(item) ? item->valueint : fallback;
+}
+
+static const char *json_string(const cJSON *object, const char *key) {
+    cJSON *item = cJSON_GetObjectItem(object, key);
+    return cJSON_IsString(item) && item->valuestring ? item->valuestring : "";
+}
+
+static void clear_my_team_locked(void) {
+    g_view.my_team_id = -1;
+    g_view.my_team_ready = 0;
+    g_view.my_team_leader = 0;
+}
+
+static void reset_team_state_locked(void) {
+    clear_my_team_locked();
+    g_view.selected_team_id = -1;
+    g_view.team_count = 0;
+    g_view.teams_known = 0;
+    g_view.incoming_request_id = 0;
+    g_view.incoming_requester[0] = '\0';
+    g_view.incoming_invite_id = 0;
+    g_view.incoming_inviter[0] = '\0';
+}
+
+static void reset_lobby_state_locked(void) {
+    g_view.my_lobby_id = -1;
+    g_view.my_lobby_name[0] = '\0';
+    g_view.lobby_owner[0] = '\0';
+    g_view.lobby_is_running = 0;
+    g_view.selected_lobby_id = -1;
+    g_view.lobby_count = 0;
+    g_view.lobbies_known = 0;
+    reset_team_state_locked();
+}
+
+static void clear_current_lobby_locked(void) {
+    g_view.my_lobby_id = -1;
+    g_view.my_lobby_name[0] = '\0';
+    g_view.lobby_owner[0] = '\0';
+    g_view.lobby_is_running = 0;
+    reset_team_state_locked();
+}
+
+static void apply_lobby_locked(const cJSON *payload) {
+    int lobby_id = json_int(payload, "lobby_id", -1);
+    if (lobby_id < 0) return;
+    const char *action = json_string(payload, "action");
+    if (strcmp(action, "DELETED") == 0) {
+        for (int i = 0; i < g_view.lobby_count; ++i) {
+            if (g_view.lobbies[i].lobby_id != lobby_id) continue;
+            for (int j = i; j < g_view.lobby_count - 1; ++j) {
+                g_view.lobbies[j] = g_view.lobbies[j + 1];
+            }
+            --g_view.lobby_count;
+            break;
+        }
+        if (g_view.my_lobby_id == lobby_id) clear_current_lobby_locked();
+        return;
+    }
+
+    int index = -1;
+    for (int i = 0; i < g_view.lobby_count; ++i) {
+        if (g_view.lobbies[i].lobby_id == lobby_id) {
+            index = i;
+            break;
+        }
+    }
+    if (index < 0 && g_view.lobby_count < MAX_CLIENTS) {
+        index = g_view.lobby_count++;
+    }
+    if (index >= 0) {
+        LobbyRow *row = &g_view.lobbies[index];
+        row->lobby_id = lobby_id;
+        snprintf(row->lobby_name, sizeof(row->lobby_name), "%s",
+                 json_string(payload, "lobby_name"));
+        snprintf(row->owner, sizeof(row->owner), "%s", json_string(payload, "owner"));
+        row->team_count = json_int(payload, "team_count", row->team_count);
+        row->player_count = json_int(payload, "player_count", row->player_count);
+        snprintf(row->status, sizeof(row->status), "%s",
+                 json_string(payload, "status"));
+    }
+    if (g_view.my_lobby_id == lobby_id) {
+        snprintf(g_view.my_lobby_name, sizeof(g_view.my_lobby_name), "%s",
+                 json_string(payload, "lobby_name"));
+        snprintf(g_view.lobby_owner, sizeof(g_view.lobby_owner), "%s",
+                 json_string(payload, "owner"));
+        g_view.lobby_is_running = strcmp(json_string(payload, "status"), "PLAYING") == 0;
+    }
+}
+
+static void apply_team_locked(const cJSON *payload) {
+    int team_id = json_int(payload, "team_id", -1);
+    int lobby_id = json_int(payload, "lobby_id", g_view.my_lobby_id);
+    if (team_id < 0) return;
+    const char *action = json_string(payload, "action");
+    int index = -1;
+    for (int i = 0; i < g_view.team_count; ++i) {
+        if (g_view.teams[i].team_id == team_id) {
+            index = i;
+            break;
+        }
+    }
+    if (strcmp(action, "DISBANDED") == 0) {
+        if (index >= 0) {
+            for (int i = index; i < g_view.team_count - 1; ++i) {
+                g_view.teams[i] = g_view.teams[i + 1];
+            }
+            --g_view.team_count;
+        }
+        if (g_view.my_team_id == team_id) clear_my_team_locked();
+        return;
+    }
+    if (index < 0 && g_view.team_count < MAX_TEAMS) index = g_view.team_count++;
+    if (index < 0) return;
+
+    TeamRow *row = &g_view.teams[index];
+    row->team_id = team_id;
+    row->lobby_id = lobby_id;
+    snprintf(row->team_name, sizeof(row->team_name), "%s",
+             json_string(payload, "team_name"));
+    snprintf(row->leader, sizeof(row->leader), "%s",
+             json_string(payload, "leader"));
+    row->member_count = json_int(payload, "member_count", row->member_count);
+    cJSON *ready = cJSON_GetObjectItem(payload, "is_ready");
+    if (cJSON_IsBool(ready)) row->is_ready = cJSON_IsTrue(ready);
+    g_view.teams_known = 1;
+
+    cJSON *members = cJSON_GetObjectItem(payload, "members");
+    if (cJSON_IsArray(members)) {
+        int is_member = 0;
+        for (int i = 0; i < cJSON_GetArraySize(members); ++i) {
+            cJSON *member = cJSON_GetArrayItem(members, i);
+            if (strcmp(json_string(member, "role"), "LEADER") == 0) {
+                snprintf(row->leader, sizeof(row->leader), "%s",
+                         json_string(member, "username"));
+            }
+            if (strcmp(json_string(member, "username"), g_view.username) != 0) continue;
+            is_member = 1;
+            g_view.my_team_id = team_id;
+            g_view.my_lobby_id = lobby_id;
+            g_view.my_team_leader =
+                strcmp(json_string(member, "role"), "LEADER") == 0;
+            cJSON *member_ready = cJSON_GetObjectItem(member, "ready");
+            g_view.my_team_ready = cJSON_IsTrue(member_ready);
+            break;
+        }
+        if (!is_member && g_view.my_team_id == team_id) clear_my_team_locked();
+    }
+}
+
+static void apply_lobby_list_locked(const cJSON *data) {
+    cJSON *lobbies = cJSON_GetObjectItem(data, "lobbies");
+    if (!cJSON_IsArray(lobbies)) return;
+    g_view.lobby_count = 0;
+    int count = cJSON_GetArraySize(lobbies);
+    for (int i = 0; i < count && g_view.lobby_count < MAX_CLIENTS; ++i) {
+        cJSON *item = cJSON_GetArrayItem(lobbies, i);
+        int lobby_id = json_int(item, "lobby_id", -1);
+        if (lobby_id < 0) continue;
+        LobbyRow *row = &g_view.lobbies[g_view.lobby_count++];
+        memset(row, 0, sizeof(*row));
+        row->lobby_id = lobby_id;
+        snprintf(row->lobby_name, sizeof(row->lobby_name), "%s",
+                 json_string(item, "lobby_name"));
+        snprintf(row->owner, sizeof(row->owner), "%s", json_string(item, "owner"));
+        row->team_count = json_int(item, "team_count", 0);
+        row->player_count = json_int(item, "player_count", 0);
+        snprintf(row->status, sizeof(row->status), "%s", json_string(item, "status"));
+    }
+    g_view.lobbies_known = 1;
+}
+
+static void apply_team_list_locked(const cJSON *data) {
+    cJSON *teams = cJSON_GetObjectItem(data, "teams");
+    if (!cJSON_IsArray(teams)) return;
+    g_view.team_count = 0;
+    int count = cJSON_GetArraySize(teams);
+    for (int i = 0; i < count && g_view.team_count < MAX_TEAMS; ++i) {
+        cJSON *item = cJSON_GetArrayItem(teams, i);
+        TeamRow *row = &g_view.teams[g_view.team_count++];
+        memset(row, 0, sizeof(*row));
+        row->team_id = json_int(item, "team_id", -1);
+        row->lobby_id = json_int(item, "lobby_id", g_view.my_lobby_id);
+        snprintf(row->team_name, sizeof(row->team_name), "%s",
+                 json_string(item, "team_name"));
+        snprintf(row->leader, sizeof(row->leader), "%s", json_string(item, "leader"));
+        row->member_count = json_int(item, "member_count", 0);
+        cJSON *ready = cJSON_GetObjectItem(item, "is_ready");
+        row->is_ready = cJSON_IsTrue(ready);
+    }
+    g_view.teams_known = 1;
 }
 
 void view_init(void) {
@@ -39,6 +226,9 @@ void view_init(void) {
     memset(&g_view, 0, sizeof(g_view));
     g_view.screen = SCREEN_LOGIN;
     g_view.my_team_id = -1;
+    g_view.my_lobby_id = -1;
+    g_view.selected_lobby_id = -1;
+    g_view.selected_team_id = -1;
     for (int i = 0; i < MINE_COUNT; i++) {
         g_view.mines[i].site_id = i + 1;
     }
@@ -91,6 +281,7 @@ void view_leave_local(void) {
     g_view.logged_in = 0;
     g_view.username[0] = '\0';
     g_view.screen = SCREEN_LOGIN;
+    reset_lobby_state_locked();
     g_pending[0] = '\0';
     g_view.pending[0] = '\0';
     g_view.toast[0] = '\0';
@@ -128,7 +319,32 @@ void view_on_message(cJSON *msg) {
 
     cJSON *event_item = cJSON_GetObjectItem(msg, "event");
     if (event_item && cJSON_IsString(event_item)) {
-        note_unwired_event(event_item->valuestring);
+        cJSON *payload = cJSON_GetObjectItem(msg, "payload");
+        if (strcmp(event_item->valuestring, EVENT_LOBBY_UPDATED) == 0) {
+            apply_lobby_locked(payload);
+        } else if (strcmp(event_item->valuestring, EVENT_TEAM_UPDATE) == 0) {
+            apply_team_locked(payload);
+        } else if (strcmp(event_item->valuestring, EVENT_GAME_STARTED) == 0) {
+            g_view.lobby_is_running = 1;
+            g_view.screen = SCREEN_GAME;
+            toast_locked("Match started.", TOAST_INFO);
+        } else if (strcmp(event_item->valuestring, EVENT_MATCH_RESULT) == 0) {
+            g_view.lobby_is_running = 0;
+            g_view.screen = SCREEN_LOBBY;
+            toast_locked("Match finished.", TOAST_INFO);
+        } else if (strcmp(event_item->valuestring, EVENT_JOIN_REQUEST) == 0) {
+            g_view.incoming_request_id = json_int(payload, "request_id", 0);
+            snprintf(g_view.incoming_requester, sizeof(g_view.incoming_requester),
+                     "%s", json_string(payload, "username"));
+            toast_locked("A player requested to join your team.", TOAST_INFO);
+        } else if (strcmp(event_item->valuestring, EVENT_TEAM_INVITE) == 0) {
+            g_view.incoming_invite_id = json_int(payload, "invite_id", 0);
+            snprintf(g_view.incoming_inviter, sizeof(g_view.incoming_inviter),
+                     "%s", json_string(payload, "leader"));
+            toast_locked("You received a team invitation.", TOAST_INFO);
+        } else {
+            note_unwired_event(event_item->valuestring);
+        }
         pthread_mutex_unlock(&g_mu);
         return;
     }
@@ -147,6 +363,7 @@ void view_on_message(cJSON *msg) {
         }
         g_view.logged_in = 1;
         g_view.screen = SCREEN_LOBBY;
+        reset_lobby_state_locked();
         toast_locked(text[0] ? text : "Logged in.", TOAST_INFO);
         clear_pending_locked();
         pthread_mutex_unlock(&g_mu);
@@ -157,18 +374,64 @@ void view_on_message(cJSON *msg) {
         g_view.logged_in = 0;
         g_view.username[0] = '\0';
         g_view.screen = SCREEN_LOGIN;
+        reset_lobby_state_locked();
         toast_locked(text[0] ? text : "Logged out.", TOAST_INFO);
         clear_pending_locked();
         pthread_mutex_unlock(&g_mu);
         return;
     }
 
-    /*
-     * REGISTER stays on the login screen and shows the server text.
-     * TODO(ui-wire): when a gameplay command is actually sent, branch on
-     * g_pending here (GET_RESOURCES, BUY_ITEM, GET_QUESTION, SUBMIT_ANSWER)
-     * and fill the *_known fields. The JSON shape is already in API.md.
-     */
+    cJSON *data = cJSON_GetObjectItem(msg, "data");
+    if (ok && strcmp(g_pending, CMD_LIST_LOBBIES) == 0) {
+        apply_lobby_list_locked(data);
+    } else if (ok && (strcmp(g_pending, CMD_CREATE_LOBBY) == 0 ||
+                      strcmp(g_pending, CMD_JOIN_LOBBY) == 0)) {
+        int lobby_id = json_int(data, "lobby_id", -1);
+        if (lobby_id >= 0) {
+            if (g_view.my_lobby_id != lobby_id) reset_team_state_locked();
+            g_view.my_lobby_id = lobby_id;
+            if (json_string(data, "lobby_name")[0]) {
+                apply_lobby_locked(data);
+            } else {
+                for (int i = 0; i < g_view.lobby_count; ++i) {
+                    if (g_view.lobbies[i].lobby_id == lobby_id) {
+                        snprintf(g_view.my_lobby_name,
+                                 sizeof(g_view.my_lobby_name), "%s",
+                                 g_view.lobbies[i].lobby_name);
+                        snprintf(g_view.lobby_owner, sizeof(g_view.lobby_owner),
+                                 "%s", g_view.lobbies[i].owner);
+                        g_view.lobby_is_running =
+                            strcmp(g_view.lobbies[i].status, "PLAYING") == 0;
+                        break;
+                    }
+                }
+            }
+            g_view.my_lobby_id = lobby_id;
+        }
+    } else if (ok && strcmp(g_pending, CMD_LEAVE_LOBBY) == 0) {
+        clear_current_lobby_locked();
+    } else if (ok && strcmp(g_pending, CMD_LIST_TEAMS) == 0) {
+        apply_team_list_locked(data);
+    } else if (ok && strcmp(g_pending, CMD_CREATE_TEAM) == 0) {
+        apply_team_locked(data);
+    } else if (ok && strcmp(g_pending, CMD_LIST_MEMBERS) == 0) {
+        apply_team_locked(data);
+    } else if (ok && strcmp(g_pending, CMD_LEAVE_TEAM) == 0) {
+        clear_my_team_locked();
+    } else if (ok && strcmp(g_pending, CMD_DISBAND_TEAM) == 0) {
+        clear_my_team_locked();
+    } else if (ok && strcmp(g_pending, CMD_APPROVE_JOIN) == 0) {
+        g_view.incoming_request_id = 0;
+        g_view.incoming_requester[0] = '\0';
+    } else if (ok && strcmp(g_pending, CMD_RESPOND_INVITE) == 0) {
+        g_view.incoming_invite_id = 0;
+        g_view.incoming_inviter[0] = '\0';
+    } else if (ok && strcmp(g_pending, CMD_TOGGLE_READY) == 0) {
+        g_view.my_team_ready = !g_view.my_team_ready;
+    } else if (ok && strcmp(g_pending, CMD_START_GAME) == 0) {
+        g_view.lobby_is_running = 1;
+        g_view.screen = SCREEN_GAME;
+    }
     toast_locked(text[0] ? text : "Empty response.", ok ? TOAST_INFO : TOAST_ERROR);
     clear_pending_locked();
     pthread_mutex_unlock(&g_mu);

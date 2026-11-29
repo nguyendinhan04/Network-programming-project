@@ -23,8 +23,21 @@ typedef enum {
 } ScreenId;
 
 typedef struct {
+    int  lobby_id;
+    char lobby_name[32];
+    char owner[32];
+    int  team_count;
+    int  player_count;
+    char status[16];
+} LobbyRow;
+
+typedef struct {
     int  team_id;
+    int  lobby_id;
     char team_name[32];
+    char leader[32];
+    int  member_count;
+    int  is_ready;
     int  wood;
     int  stone;
     int  iron;
@@ -60,7 +73,23 @@ typedef struct {
     char     toast[256];
     int      toast_kind;
 
+    int      my_lobby_id;
+    char     my_lobby_name[32];
+    char     lobby_owner[32];
+    int      selected_lobby_id;
+    LobbyRow lobbies[MAX_CLIENTS];
+    int      lobby_count;
+    int      lobbies_known;
+
     int my_team_id;
+    int selected_team_id;
+    int my_team_ready;
+    int my_team_leader;
+    int lobby_is_running;
+    int      incoming_request_id;
+    char     incoming_requester[32];
+    int      incoming_invite_id;
+    char     incoming_inviter[32];
     int wood;
     int stone;
     int iron;
@@ -100,8 +129,7 @@ void view_end_command(void);
 
 /*
  * Receiver-thread entry. `msg` is borrowed and must not be freed here.
- * Does not draw. LOGIN, REGISTER, and LOGOUT are applied. Every other
- * status and every event is marked and ignored. See UI.md.
+ * Does not draw. Applies authentication, lobby, team, and match-list events.
  */
 void view_on_message(cJSON *msg);
 
