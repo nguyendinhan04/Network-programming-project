@@ -126,62 +126,6 @@ void client_send_command(cJSON *cmd) {
     free(json_str);
 }
 
-static void remember_session(cJSON *resp) {
-    cJSON *status_item = cJSON_GetObjectItem(resp, "status");
-    cJSON *msg_item = cJSON_GetObjectItem(resp, "msg");
-    cJSON *response_data = cJSON_GetObjectItem(resp, "data");
-    cJSON *token_item = response_data ? cJSON_GetObjectItem(response_data, "token") : NULL;
-
-    if (!status_item || !cJSON_IsNumber(status_item)) return;
-
-    int status = status_item->valueint;
-    const char *msg = (msg_item && cJSON_IsString(msg_item)) ? msg_item->valuestring : "";
-    if (status >= 200 && status < 300 &&
-        token_item && cJSON_IsString(token_item) &&
-        strlen(token_item->valuestring) < sizeof(s_auth_token)) {
-        pthread_mutex_lock(&s_token_mutex);
-        strcpy(s_auth_token, token_item->valuestring);
-        pthread_mutex_unlock(&s_token_mutex);
-    } else if (status >= 200 && status < 300 &&
-               strcmp(msg, "Dang xuat thanh cong") == 0) {
-        pthread_mutex_lock(&s_token_mutex);
-        s_auth_token[0] = '\0';
-        pthread_mutex_unlock(&s_token_mutex);
-    }
-}
-
-static void print_terminal_response(cJSON *resp) {
-    cJSON *status_item = cJSON_GetObjectItem(resp, "status");
-    cJSON *msg_item = cJSON_GetObjectItem(resp, "msg");
-    cJSON *event_item = cJSON_GetObjectItem(resp, "event");
-
-    if (event_item && cJSON_IsString(event_item)) {
-        char event_buf[512];
-        cJSON *payload = cJSON_GetObjectItem(resp, "payload");
-        char *payload_str = payload ? cJSON_PrintUnformatted(payload) : NULL;
-        snprintf(event_buf, sizeof(event_buf), "%s[EVENT: %s]%s %s",
-                 ANSI_BOLD ANSI_MAGENTA, event_item->valuestring, ANSI_RESET,
-                 payload_str ? payload_str : "");
-        tui_print_log(event_buf);
-        if (payload_str) free(payload_str);
-    } else if (status_item && cJSON_IsNumber(status_item)) {
-        int status = status_item->valueint;
-        const char *msg = (msg_item && cJSON_IsString(msg_item)) ? msg_item->valuestring : "";
-        char status_buf[512];
-        if (status >= 200 && status < 300) {
-            snprintf(status_buf, sizeof(status_buf), "%s[SUCCESS %d]%s %s",
-                     ANSI_BOLD ANSI_GREEN, status, ANSI_RESET, msg);
-        } else if (status >= 400 && status < 500) {
-            snprintf(status_buf, sizeof(status_buf), "%s[CLIENT ERROR %d]%s %s",
-                     ANSI_BOLD ANSI_YELLOW, status, ANSI_RESET, msg);
-        } else {
-            snprintf(status_buf, sizeof(status_buf), "%s[SERVER ERROR %d]%s %s",
-                     ANSI_BOLD ANSI_RED, status, ANSI_RESET, msg);
-        }
-        tui_print_log(status_buf);
-    }
-}
-
 void *client_receiver_thread(void *arg) {
     (void)arg;
     char tmp[BUFFER_SIZE];
@@ -190,7 +134,7 @@ void *client_receiver_thread(void *arg) {
         ssize_t n = recv(s_sock_fd, tmp, sizeof(tmp), 0);
         if (n <= 0) {
             s_link_up = 0;
-            if (s_client_running && !s_on_message) {
+            if (s_client_running) {
                 printf("\n%s[THONG BAO] Mat ket noi voi Server!%s\n", ANSI_RED, ANSI_RESET);
             }
             break;
@@ -203,13 +147,78 @@ void *client_receiver_thread(void *arg) {
         while (ring_buffer_read_line(&s_rx_buf, line) > 0) {
             cJSON *resp = cJSON_Parse(line);
             if (!resp) {
-                if (!s_on_message) printf("\n[RAW RESPONSE] %s\n", line);
+                printf("\n[RAW RESPONSE] %s\n", line);
                 continue;
             }
 
-            remember_session(resp);
-            if (s_on_message) s_on_message(resp);
-            else print_terminal_response(resp);
+            // Xử lý bản tin phản hồi (Response Envelope)
+            cJSON *status_item = cJSON_GetObjectItem(resp, "status");
+            cJSON *msg_item    = cJSON_GetObjectItem(resp, "msg");
+            cJSON *event_item  = cJSON_GetObjectItem(resp, "event");
+
+            if (status_item && cJSON_IsNumber(status_item) &&
+                status_item->valueint >= 200 && status_item->valueint < 300) {
+                cJSON *response_data = cJSON_GetObjectItem(resp, "data");
+                cJSON *token_item = response_data ?
+                                    cJSON_GetObjectItem(response_data, "token") : NULL;
+                if (token_item && cJSON_IsString(token_item) &&
+                    strlen(token_item->valuestring) < sizeof(s_auth_token)) {
+                    pthread_mutex_lock(&s_token_mutex);
+                    strcpy(s_auth_token, token_item->valuestring);
+                    pthread_mutex_unlock(&s_token_mutex);
+                } else if (msg_item && cJSON_IsString(msg_item) &&
+                           strcmp(msg_item->valuestring, "Dang xuat thanh cong") == 0) {
+                    pthread_mutex_lock(&s_token_mutex);
+                    s_auth_token[0] = '\0';
+                    pthread_mutex_unlock(&s_token_mutex);
+                }
+            }
+
+            if (s_on_message) {
+                s_on_message(resp);
+            } else if (event_item && cJSON_IsString(event_item)) {
+                // Sự kiện Push từ Server (Broadcast / Multicast)
+                char event_buf[512];
+                cJSON *payload = cJSON_GetObjectItem(resp, "payload");
+                char *payload_str = payload ? cJSON_PrintUnformatted(payload) : NULL;
+                snprintf(event_buf, sizeof(event_buf), "%s[EVENT: %s]%s %s",
+                         ANSI_BOLD ANSI_MAGENTA, event_item->valuestring, ANSI_RESET,
+                         payload_str ? payload_str : "");
+                tui_print_log(event_buf);
+                if (payload_str) free(payload_str);
+            } else if (status_item && cJSON_IsNumber(status_item)) {
+                int status = status_item->valueint;
+                const char *msg = (msg_item && cJSON_IsString(msg_item)) ? msg_item->valuestring : "";
+                cJSON *response_data = cJSON_GetObjectItem(resp, "data");
+                cJSON *token_item = response_data ?
+                                    cJSON_GetObjectItem(response_data, "token") : NULL;
+
+                if (status >= 200 && status < 300 &&
+                    token_item && cJSON_IsString(token_item) &&
+                    strlen(token_item->valuestring) < sizeof(s_auth_token)) {
+                    pthread_mutex_lock(&s_token_mutex);
+                    strcpy(s_auth_token, token_item->valuestring);
+                    pthread_mutex_unlock(&s_token_mutex);
+                } else if (status >= 200 && status < 300 &&
+                           strcmp(msg, "Dang xuat thanh cong") == 0) {
+                    pthread_mutex_lock(&s_token_mutex);
+                    s_auth_token[0] = '\0';
+                    pthread_mutex_unlock(&s_token_mutex);
+                }
+
+                char status_buf[512];
+                if (status >= 200 && status < 300) {
+                    snprintf(status_buf, sizeof(status_buf), "%s[SUCCESS %d]%s %s",
+                             ANSI_BOLD ANSI_GREEN, status, ANSI_RESET, msg);
+                } else if (status >= 400 && status < 500) {
+                    snprintf(status_buf, sizeof(status_buf), "%s[CLIENT ERROR %d]%s %s",
+                             ANSI_BOLD ANSI_YELLOW, status, ANSI_RESET, msg);
+                } else {
+                    snprintf(status_buf, sizeof(status_buf), "%s[SERVER ERROR %d]%s %s",
+                             ANSI_BOLD ANSI_RED, status, ANSI_RESET, msg);
+                }
+                tui_print_log(status_buf);
+            }
 
             cJSON_Delete(resp);
         }

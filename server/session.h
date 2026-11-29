@@ -21,6 +21,7 @@ typedef struct {
     char       token[TOKEN_LEN];
     UserRole   role;
     UserState  state;
+    int        lobby_id;         /* -1 when not in a Lobby */
     int        team_id;          /* -1 if not in a team */
     char       client_ip[INET_ADDRSTRLEN];
     RingBuffer rx_buf;

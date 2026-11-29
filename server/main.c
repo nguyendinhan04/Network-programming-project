@@ -25,6 +25,7 @@
 #include "router.h"
 #include "db_manager.h"
 #include "modules/economy.h"   /* ticker_thread_func */
+#include "modules/team.h"
 
 // ---------------------------------------------------------------------------
 // Global Singleton State (khai báo extern trong game_state.h)
@@ -43,22 +44,6 @@ static void handle_sigint(int sig) {
 static void init_game_world(void) {
     memset(&g_game_state, 0, sizeof(g_game_state));
     pthread_mutex_init(&g_game_state.state_mutex, NULL);
-
-    g_game_state.is_running = 0;
-    g_game_state.team_count = 0;
-    g_game_state.start_time = 0;
-    g_game_state.end_time = 0;
-
-    /* Bãi khai thác được cấp riêng cho từng đội khi START_GAME (TV3). */
-    for (int i = 0; i < CASTLE_COUNT; i++) {
-        g_game_state.castles[i].castle_id = i + 1;
-        g_game_state.castles[i].owner_team_id = -1;
-        g_game_state.castles[i].def_total = 0;
-        g_game_state.castles[i].def_layer_count = 0;
-        g_game_state.castles[i].active_question_id = -1;
-        g_game_state.castles[i].gold_owner_id = -1;
-        g_game_state.castles[i].next_gold_at = 0;
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -212,9 +197,12 @@ int main(int argc, char *argv[]) {
                     const char *user_str = session ? session->username  : "-";
                     log_event(LOG_INFO, ip_str, user_str, "Client da ngat ket noi (fd=%d)", fd);
 
+                    if (session) {
+                        team_handle_disconnect(session);
+                        session_destroy(fd);
+                    }
                     close(fd);
                     FD_CLR(fd, &master_set);
-                    if (session) session_destroy(fd);
                 } else {
                     if (!session) {
                         close(fd);
@@ -234,9 +222,10 @@ int main(int argc, char *argv[]) {
                                   "Client gui goi tin vuot nguong 8KB hoac khong dung cu phap. Drop socket!");
                         const char *err_msg = "{\"status\":413,\"msg\":\"Payload Too Large (>8KB)\"}\r\n";
                         send(fd, err_msg, strlen(err_msg), 0);
+                        team_handle_disconnect(session);
+                        session_destroy(fd);
                         close(fd);
                         FD_CLR(fd, &master_set);
-                        session_destroy(fd);
                         continue;
                     }
 
@@ -271,6 +260,7 @@ int main(int argc, char *argv[]) {
     }
 
     db_close();
+    game_state_release_dynamic_state();
     pthread_mutex_destroy(&g_game_state.state_mutex);
     log_event(LOG_INFO, "0.0.0.0", "SYSTEM", "Server da tat an toan.");
     logger_close();

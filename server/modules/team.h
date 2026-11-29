@@ -10,6 +10,12 @@
 #include "../../common/cJSON.h"
 #include "../session.h"
 
+/** Lobby lifecycle handlers. */
+void handle_list_lobbies(ClientSession *session, cJSON *data);
+void handle_create_lobby(ClientSession *session, cJSON *data);
+void handle_join_lobby(ClientSession *session, cJSON *data);
+void handle_leave_lobby(ClientSession *session, cJSON *data);
+
 /** Create a new team. Caller becomes leader. */
 void handle_create_team(ClientSession *session, cJSON *data);
 
@@ -42,5 +48,8 @@ void handle_kick_member(ClientSession *session, cJSON *data);
 
 /** A team member updates their own ready state. */
 void handle_toggle_ready(ClientSession *session, cJSON *data);
+
+/** Remove a disconnected user from the pre-game lobby. */
+void team_handle_disconnect(ClientSession *session);
 
 #endif /* TEAM_H */

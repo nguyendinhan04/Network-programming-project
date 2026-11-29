@@ -6,6 +6,7 @@
 
 #include "auth.h"
 #include "../net_helpers.h"
+#include "team.h"
 #include "../db_manager.h"
 #include "../../common/protocol.h"
 #include "../../common/logger.h"
@@ -91,6 +92,7 @@ void handle_login(ClientSession *session, cJSON *data) {
         session->username[sizeof(session->username) - 1] = '\0';
         session->state = STATE_LOBBY;
         session->role = ROLE_MEMBER;
+        session->lobby_id = -1;
         session->team_id = -1;
 
         log_event(LOG_INFO, session->client_ip, session->username,
@@ -123,10 +125,12 @@ void handle_logout(ClientSession *session, cJSON *data) {
 
     log_event(LOG_INFO, session->client_ip, session->username, "Nguoi dung dang xuat khoi he thong");
 
+    team_handle_disconnect(session);
     session->token[0] = '\0';
     session->username[0] = '\0';
     session->state = STATE_UNAUTHENTICATED;
     session->role = ROLE_MEMBER;
+    session->lobby_id = -1;
     session->team_id = -1;
 
     send_response(session, STATUS_OK, "Dang xuat thanh cong", NULL);

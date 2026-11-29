@@ -22,6 +22,10 @@ static void print_help(void) {
     printf("  %sregister <user> <pass>%s   : Dang ky tai khoan moi\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %slogin <user> <pass>%s      : Dang nhap vao he thong\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %slogout%s                   : Dang xuat khoi phien hien tai\n", ANSI_YELLOW, ANSI_RESET);
+    printf("  %slobby_list%s               : Xem danh sach Lobby\n", ANSI_YELLOW, ANSI_RESET);
+    printf("  %slobby_create <name>%s      : Tao Lobby va tro thanh chu Lobby\n", ANSI_YELLOW, ANSI_RESET);
+    printf("  %slobby_join <lobby_id>%s    : Tham gia Lobby\n", ANSI_YELLOW, ANSI_RESET);
+    printf("  %slobby_leave%s              : Roi Lobby\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %steam_create <name>%s       : Tao doi moi (tro thanh Leader)\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %steam_list%s                : Xem danh sach cac doi trong phong cho\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %steam_members [team_id]%s   : Xem thanh vien trong doi\n", ANSI_YELLOW, ANSI_RESET);
@@ -33,7 +37,7 @@ static void print_help(void) {
     printf("  %steam_disband%s             : (Leader) Giai tan doi\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %steam_kick <user>%s         : (Leader) Duoi thanh vien khoi doi\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %sready <on|off>%s           : Bat/tat trang thai san sang\n", ANSI_YELLOW, ANSI_RESET);
-    printf("  %sstart%s                    : (Leader) Bat dau tran dau 4 tieng\n", ANSI_YELLOW, ANSI_RESET);
+    printf("  %sstart%s                    : (Chu Lobby) Bat dau khi co >=2 team Ready\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %smines%s                    : Xem cau hoi mo va khai thac tai nguyen\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %sshop <item> <sl>%s         : Mua vu khi / tuong phong thu\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %scastle_info%s              : Xem tinh trang phong thu 3 lau dai\n", ANSI_YELLOW, ANSI_RESET);
@@ -111,6 +115,33 @@ static void run_terminal(void) {
             cJSON_AddStringToObject(data, "password", arg2);
         } else if (strcmp(cmd, "logout") == 0) {
             cJSON_AddStringToObject(json, "cmd", CMD_LOGOUT);
+        } else if (strcmp(cmd, "lobby_list") == 0) {
+            cJSON_AddStringToObject(json, "cmd", CMD_LIST_LOBBIES);
+        } else if (strcmp(cmd, "lobby_create") == 0) {
+            if (tokens < 2) {
+                printf(ANSI_YELLOW "Cu phap: lobby_create <name>\n" ANSI_RESET);
+                cJSON_Delete(json);
+                continue;
+            }
+            cJSON_AddStringToObject(json, "cmd", CMD_CREATE_LOBBY);
+            cJSON_AddStringToObject(data, "lobby_name", arg1);
+        } else if (strcmp(cmd, "lobby_join") == 0) {
+            if (tokens < 2) {
+                printf(ANSI_YELLOW "Cu phap: lobby_join <lobby_id>\n" ANSI_RESET);
+                cJSON_Delete(json);
+                continue;
+            }
+            char *end = NULL;
+            long lobby_id = strtol(arg1, &end, 10);
+            if (!end || *end != '\0' || lobby_id <= 0 || lobby_id > 2147483647L) {
+                printf(ANSI_YELLOW "lobby_id phai la so nguyen duong\n" ANSI_RESET);
+                cJSON_Delete(json);
+                continue;
+            }
+            cJSON_AddStringToObject(json, "cmd", CMD_JOIN_LOBBY);
+            cJSON_AddNumberToObject(data, "lobby_id", (int)lobby_id);
+        } else if (strcmp(cmd, "lobby_leave") == 0) {
+            cJSON_AddStringToObject(json, "cmd", CMD_LEAVE_LOBBY);
         } else if (strcmp(cmd, "team_create") == 0) {
             if (tokens < 2) {
                 printf(ANSI_YELLOW "Cu phap: team_create <team_name>\n" ANSI_RESET);
