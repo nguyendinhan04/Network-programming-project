@@ -1,0 +1,170 @@
+paths:
+  /cmd/REGISTER:
+    post:
+      tags:
+        - TV1 - Authentication
+      summary: Đăng ký tài khoản người chơi mới (REGISTER)
+      description: |
+        Tạo tài khoản mới trong hệ thống.
+        - **Phân quyền:** Không yêu cầu đăng nhập (`require_auth = 0`).
+        - **Lưu ý:** Username phải là duy nhất.
+      operationId: registerUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - cmd
+                - data
+              properties:
+                cmd:
+                  type: string
+                  example: "REGISTER"
+                data:
+                  type: object
+                  required:
+                    - username
+                    - password
+                  properties:
+                    username:
+                      type: string
+                      minLength: 3
+                      maxLength: 32
+                      example: "alice"
+                    password:
+                      type: string
+                      minLength: 3
+                      maxLength: 64
+                      example: "123456"
+      responses:
+        '200':
+          description: Đăng ký tài khoản thành công
+          content:
+            application/json:
+              schema:
+                $ref: './openapi.yaml#/components/schemas/BaseResponse'
+              example:
+                status: 200
+                msg: "Dang ky tai khoan thanh cong"
+                data: null
+        '400':
+          description: Thiếu thông tin username/password hoặc không đúng định dạng
+        '409':
+          description: Tên đăng nhập đã tồn tại trong hệ thống
+
+  /cmd/LOGIN:
+    post:
+      tags:
+        - TV1 - Authentication
+      summary: Đăng nhập vào hệ thống (LOGIN)
+      description: |
+        Xác thực tài khoản và khởi tạo phiên kết nối. Trả về session token dùng cho các yêu cầu sau.
+        - **Phân quyền:** Không yêu cầu đăng nhập (`require_auth = 0`).
+      operationId: loginUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - cmd
+                - data
+              properties:
+                cmd:
+                  type: string
+                  example: "LOGIN"
+                data:
+                  type: object
+                  required:
+                    - username
+                    - password
+                  properties:
+                    username:
+                      type: string
+                      example: "alice"
+                    password:
+                      type: string
+                      example: "123456"
+      responses:
+        '200':
+          description: Đăng nhập thành công, trả về token phiên làm việc
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: integer
+                    example: 200
+                  msg:
+                    type: string
+                    example: "Dang nhap thanh cong"
+                  data:
+                    type: object
+                    properties:
+                      token:
+                        type: string
+                        format: uuid
+                        example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+                      username:
+                        type: string
+                        example: "alice"
+                      lobby_id:
+                        type: integer
+                        nullable: true
+                        example: null
+                      group_id:
+                        type: integer
+                        nullable: true
+                        example: null
+                      role:
+                        type: string
+                        enum: ["NONE", "LEADER", "MEMBER"]
+                        example: "NONE"
+        '401':
+          description: Sai tên người dùng hoặc mật khẩu
+        '409':
+          description: Tài khoản này hiện đang đăng nhập trên một thiết bị khác
+
+  /cmd/LOGOUT:
+    post:
+      tags:
+        - TV1 - Authentication
+      summary: Đăng xuất tài khoản (LOGOUT)
+      description: |
+        Hủy phiên đăng nhập của người dùng và thu hồi token.
+        - **Phân quyền:** Bắt buộc đăng nhập (`require_auth = 1`).
+      operationId: logoutUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - cmd
+                - token
+              properties:
+                cmd:
+                  type: string
+                  example: "LOGOUT"
+                token:
+                  type: string
+                  format: uuid
+                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+      responses:
+        '200':
+          description: Đăng xuất thành công
+          content:
+            application/json:
+              schema:
+                $ref: './openapi.yaml#/components/schemas/BaseResponse'
+              example:
+                status: 200
+                msg: "Dang xuat thanh cong"
+                data: null
+        '401':
+          description: Token không hợp lệ hoặc phiên làm việc đã hết hạn

@@ -1,0 +1,176 @@
+openapi: 3.1.0
+info:
+  title: Castle Wars - Application Protocol API Specification
+  description: |
+    # Đặc tả Giao diện Lập trình (API) Dự án Castle Wars (IT4062 - HUST)
+    Hệ thống Game Giải Đố Chiếm Thành & Khai Thác Tài Nguyên (Multi-lobby & Multi-group).
+    
+    ## 1. Giao Thức Tầng Truyền Dẫn (Transport Layer)
+    - **Nền tảng:** TCP Socket (IPv4, `SOCK_STREAM`).
+    - **Cơ chế phân tách gói (Framing):** Chuỗi JSON kết thúc bằng ký tự `\r\n` (CRLF, 2 bytes `0x0D 0x0A`).
+    - **Mã hóa:** UTF-8, Buffer Size: 8192 bytes (8KB).
+    
+    ## 2. Quy Ước Đóng Góp API Cho Từng Thành Viên
+    Để tránh xung đột Git khi nhiều người cùng làm việc, tài liệu được phân mảnh thành các file YAML riêng biệt:
+    - **TV1 (Auth & Session):** Sửa và bổ sung API tại [auth.yaml](./auth.yaml)
+    - **TV2 (Lobby & Teams):** Sửa và bổ sung API tại [lobby_team.yaml](./lobby_team.yaml)
+    - **TV3 (Economy & Resources):** Sửa và bổ sung API tại [economy.yaml](./economy.yaml)
+    - **TV4 (Combat & Castles):** Sửa và bổ sung API tại [combat.yaml](./combat.yaml)
+    - **Events (Push Broadcasts):** Sửa và bổ sung API tại [events.yaml](./events.yaml)
+    
+    Mỗi API lệnh (`cmd`) được ánh xạ thành một HTTP POST ảo `/cmd/<TÊN_LỆNH>`.
+  version: 2.0.0
+  contact:
+    name: Castle Wars Team (IT4062 - HUST)
+
+servers:
+  - url: tcp://127.0.0.1:8080
+    description: Server TCP Local Development
+
+tags:
+  - name: TV1 - Authentication
+    description: Phân hệ Xác thực & Quản lý Phiên (Auth - TV1)
+  - name: TV2 - Lobby & Team
+    description: Phân hệ Quản lý Sảnh & Đội Chơi (Lobby & Group - TV2)
+  - name: TV3 - Economy & Resources
+    description: Phân hệ Khai thác Tài nguyên & Vật phẩm (Economy - TV3)
+  - name: TV4 - Combat & Castle
+    description: Phân hệ Chiến đấu & Chiếm Đóng Lâu Đài (Combat - TV4)
+  - name: Server Push Events
+    description: Các bản tin Sự kiện Server chủ động đẩy xuống Client (Broadcast)
+
+paths:
+  # TV1 - Auth
+  /cmd/REGISTER:
+    $ref: './auth.yaml#/paths/~1cmd~1REGISTER'
+  /cmd/LOGIN:
+    $ref: './auth.yaml#/paths/~1cmd~1LOGIN'
+  /cmd/LOGOUT:
+    $ref: './auth.yaml#/paths/~1cmd~1LOGOUT'
+
+  # TV2 - Lobby & Team
+  /cmd/LIST_LOBBIES:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1LIST_LOBBIES'
+  /cmd/CREATE_LOBBY:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1CREATE_LOBBY'
+  /cmd/JOIN_LOBBY:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1JOIN_LOBBY'
+  /cmd/LEAVE_LOBBY:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1LEAVE_LOBBY'
+  /cmd/CREATE_TEAM:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1CREATE_TEAM'
+  /cmd/DISBAND_TEAM:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1DISBAND_TEAM'
+  /cmd/LIST_TEAMS:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1LIST_TEAMS'
+  /cmd/LIST_MEMBERS:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1LIST_MEMBERS'
+  /cmd/REQUEST_JOIN:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1REQUEST_JOIN'
+  /cmd/APPROVE_JOIN:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1APPROVE_JOIN'
+  /cmd/INVITE_PLAYER:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1INVITE_PLAYER'
+  /cmd/RESPOND_INVITE:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1RESPOND_INVITE'
+  /cmd/LEAVE_TEAM:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1LEAVE_TEAM'
+  /cmd/KICK_MEMBER:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1KICK_MEMBER'
+  /cmd/TOGGLE_READY:
+    $ref: './lobby_team.yaml#/paths/~1cmd~1TOGGLE_READY'
+
+  # TV3 - Economy & Resources
+  /cmd/START_GAME:
+    $ref: './economy.yaml#/paths/~1cmd~1START_GAME'
+  /cmd/GET_QUESTION:
+    $ref: './economy.yaml#/paths/~1cmd~1GET_QUESTION'
+  /cmd/SUBMIT_ANSWER:
+    $ref: './economy.yaml#/paths/~1cmd~1SUBMIT_ANSWER'
+  /cmd/BUY_ITEM:
+    $ref: './economy.yaml#/paths/~1cmd~1BUY_ITEM'
+  /cmd/GET_RESOURCES:
+    $ref: './economy.yaml#/paths/~1cmd~1GET_RESOURCES'
+
+  # TV4 - Combat & Castle
+  /cmd/GET_CASTLE_STATUS:
+    $ref: './combat.yaml#/paths/~1cmd~1GET_CASTLE_STATUS'
+  /cmd/DEFEND_CASTLE:
+    $ref: './combat.yaml#/paths/~1cmd~1DEFEND_CASTLE'
+  /cmd/ATTACK_CASTLE:
+    $ref: './combat.yaml#/paths/~1cmd~1ATTACK_CASTLE'
+  /cmd/CASTLE_QUESTION:
+    $ref: './combat.yaml#/paths/~1cmd~1CASTLE_QUESTION'
+  /cmd/SUBMIT_CASTLE_ANSWER:
+    $ref: './combat.yaml#/paths/~1cmd~1SUBMIT_CASTLE_ANSWER'
+
+  # Server Push Events
+  /events/RESOURCE_TICK:
+    $ref: './events.yaml#/paths/~1events~1RESOURCE_TICK'
+  /events/CASTLE_OCCUPIED:
+    $ref: './events.yaml#/paths/~1events~1CASTLE_OCCUPIED'
+  /events/LOBBY_UPDATED:
+    $ref: './events.yaml#/paths/~1events~1LOBBY_UPDATED'
+  /events/JOIN_REQUEST:
+    $ref: './events.yaml#/paths/~1events~1JOIN_REQUEST'
+  /events/TEAM_INVITE:
+    $ref: './events.yaml#/paths/~1events~1TEAM_INVITE'
+  /events/TEAM_UPDATE:
+    $ref: './events.yaml#/paths/~1events~1TEAM_UPDATE'
+
+components:
+  schemas:
+    BaseResponse:
+      type: object
+      required:
+        - status
+        - msg
+      properties:
+        status:
+          type: integer
+          description: Mã trạng thái kiểu HTTP (200, 400, 401, 403, 404, 409, 500)
+          example: 200
+        msg:
+          type: string
+          description: Thông báo chi tiết
+          example: "Thanh cong"
+        data:
+          type: object
+          nullable: true
+          description: Dữ liệu nghiệp vụ trả về
+
+    TeamResources:
+      type: object
+      properties:
+        wood:
+          type: integer
+          example: 150
+        stone:
+          type: integer
+          example: 80
+        iron:
+          type: integer
+          example: 30
+        gold:
+          type: integer
+          example: 10
+
+    CastleInfo:
+      type: object
+      properties:
+        castle_id:
+          type: integer
+          example: 1
+        owner_team_id:
+          type: integer
+          description: ID đội đang giữ (-1 là thành trung lập)
+          example: 10
+        def_total:
+          type: integer
+          description: Tổng điểm phòng thủ
+          example: 120
+        def_layers:
+          type: array
+          items:
+            type: string
+          example: ["stone_wall", "wood_wall"]
