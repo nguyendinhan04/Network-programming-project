@@ -32,7 +32,7 @@ void ui_text_centered(int center_x, int y, int size, Color color, const char *te
 /* `selected` draws an accent border. Disabled buttons ignore clicks. */
 bool ui_button(Rectangle r, const char *label, bool enabled, bool selected);
 
-void ui_textbox(Rectangle r, char *buf, int cap, bool focused,
+void ui_textbox(Rectangle r, char *buf, int cap, bool enabled, bool focused,
                 bool secret, const char *placeholder);
 
 #endif /* UI_WIDGETS_H */
