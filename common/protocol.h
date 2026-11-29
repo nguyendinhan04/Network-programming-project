@@ -33,6 +33,7 @@
 #define STATUS_BAD_REQUEST    400
 #define STATUS_UNAUTHORIZED   401
 #define STATUS_FORBIDDEN      403
+#define STATUS_NOT_FOUND      404
 #define STATUS_CONFLICT       409
 #define STATUS_ERROR          500
 
@@ -92,6 +93,10 @@ typedef struct {
 #define CMD_REGISTER        "REGISTER"
 #define CMD_LOGIN           "LOGIN"
 #define CMD_LOGOUT          "LOGOUT"
+#define CMD_LIST_LOBBIES    "LIST_LOBBIES"
+#define CMD_CREATE_LOBBY    "CREATE_LOBBY"
+#define CMD_JOIN_LOBBY      "JOIN_LOBBY"
+#define CMD_LEAVE_LOBBY     "LEAVE_LOBBY"
 #define CMD_CREATE_TEAM     "CREATE_TEAM"
 #define CMD_INVITE_PLAYER   "INVITE_PLAYER"
 #define CMD_REQUEST_JOIN    "REQUEST_JOIN"
@@ -123,5 +128,6 @@ typedef struct {
 #define EVENT_MINE_UPDATE     "MINE_UPDATE"
 #define EVENT_JOIN_REQUEST    "JOIN_REQUEST"
 #define EVENT_TEAM_UPDATE     "TEAM_UPDATE"
+#define EVENT_LOBBY_UPDATED  "LOBBY_UPDATED"
 
 #endif /* PROTOCOL_H */

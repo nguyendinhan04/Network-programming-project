@@ -12,6 +12,7 @@
 #include "../common/protocol.h"
 
 #define MAX_PENDING_TEAM_ACTIONS 128
+#define LOBBY_NAME_LEN 32
 
 typedef struct {
     int  request_id;
@@ -67,11 +68,26 @@ typedef struct {
 } Castle;
 
 // ---------------------------------------------------------------------------
+// Lobby
+// ---------------------------------------------------------------------------
+
+typedef struct {
+    int      lobby_id;
+    char     lobby_name[LOBBY_NAME_LEN];
+    char     owner_username[32];
+    int      is_running;
+    time_t   start_time;
+    time_t   end_time;
+    Castle   castles[CASTLE_COUNT];
+} Lobby;
+
+// ---------------------------------------------------------------------------
 // Team
 // ---------------------------------------------------------------------------
 
 typedef struct {
     int     team_id;
+    int     lobby_id;
     char    team_name[32];
     char    members[MAX_MEMBERS_PER_TEAM][32]; /* usernames */
     int     member_ready[MAX_MEMBERS_PER_TEAM];
@@ -88,21 +104,28 @@ typedef struct {
 // ---------------------------------------------------------------------------
 
 typedef struct {
-    Team            teams[MAX_TEAMS];
+    Lobby          *lobbies;
+    int             lobby_count;
+    int             lobby_capacity;
+    Team           *teams;
     int             team_count;
-    Castle          castles[CASTLE_COUNT];
+    int             team_capacity;
     JoinRequest     join_requests[MAX_PENDING_TEAM_ACTIONS];
     TeamInvitation  invitations[MAX_PENDING_TEAM_ACTIONS];
+    int             next_lobby_id;
     int             next_team_id;
     int             next_request_id;
     int             next_invite_id;
-    int             is_running;
-    time_t          start_time;
-    time_t          end_time;       /* start_time + GAME_DURATION_SEC */
     pthread_mutex_t state_mutex;
 } GameState;
 
 /** Global singleton - defined in server/main.c */
 extern GameState g_game_state;
+
+/* These helpers are called while state_mutex is held. */
+Lobby *game_state_find_lobby(int lobby_id);
+Team *game_state_find_team(int team_id);
+int game_state_team_count_for_lobby(int lobby_id);
+void game_state_release_dynamic_state(void);
 
 #endif /* GAME_STATE_H */

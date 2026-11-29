@@ -113,6 +113,42 @@ void broadcast_to_team(int team_id, const char *event, cJSON *payload) {
     free(json_str);
 }
 
+void broadcast_to_lobby(int lobby_id, const char *event, cJSON *payload) {
+    if (lobby_id < 0 || !event) {
+        if (payload) cJSON_Delete(payload);
+        return;
+    }
+
+    ClientSession *all[MAX_CLIENTS];
+    int count = 0;
+    session_list_all(all, &count);
+
+    cJSON *msg = cJSON_CreateObject();
+    cJSON_AddStringToObject(msg, "event", event);
+    if (payload) cJSON_AddItemToObject(msg, "payload", payload);
+
+    char *json_str = cJSON_PrintUnformatted(msg);
+    cJSON_Delete(msg);
+    if (!json_str) return;
+
+    size_t len = strlen(json_str);
+    char *buf = (char *)malloc(len + 3);
+    if (buf) {
+        memcpy(buf, json_str, len);
+        buf[len] = '\r';
+        buf[len + 1] = '\n';
+        buf[len + 2] = '\0';
+
+        for (int i = 0; i < count; ++i) {
+            if (all[i]->lobby_id == lobby_id && all[i]->socket_fd >= 0) {
+                send(all[i]->socket_fd, buf, len + 2, 0);
+            }
+        }
+        free(buf);
+    }
+    free(json_str);
+}
+
 void broadcast_all(const char *event, cJSON *payload) {
     if (!event) {
         if (payload) cJSON_Delete(payload);

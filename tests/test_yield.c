@@ -14,6 +14,8 @@
 #include "../common/protocol.h"
 
 GameState g_game_state;
+static Lobby test_lobby;
+static Team test_teams[2];
 
 static void drain(int fd) {
     char buf[8192];
@@ -31,21 +33,44 @@ int main(void) {
     session_manager_init();
     memset(&g_game_state, 0, sizeof(g_game_state));
     pthread_mutex_init(&g_game_state.state_mutex, NULL);
+    g_game_state.lobbies = &test_lobby;
+    g_game_state.lobby_count = 1;
+    g_game_state.lobby_capacity = 1;
+    memset(&test_lobby, 0, sizeof(test_lobby));
+    test_lobby.lobby_id = 1;
+    snprintf(test_lobby.owner_username, sizeof(test_lobby.owner_username), "alice");
+    for (int i = 0; i < CASTLE_COUNT; ++i) {
+        test_lobby.castles[i].castle_id = i + 1;
+        test_lobby.castles[i].owner_team_id = -1;
+        test_lobby.castles[i].gold_owner_id = -1;
+    }
 
     int sv[2];
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
 
-    g_game_state.team_count = 1;
+    g_game_state.teams = test_teams;
+    g_game_state.team_count = 2;
+    g_game_state.team_capacity = 2;
+    memset(test_teams, 0, sizeof(test_teams));
     Team *a = &g_game_state.teams[0];
-    a->team_id = 0;
+    a->team_id = 1;
+    a->lobby_id = 1;
     a->member_count = 1;
     a->is_ready = 1;
+    a->leader_idx = 0;
     snprintf(a->members[0], 32, "alice");
+    test_teams[1].team_id = 2;
+    test_teams[1].lobby_id = 1;
+    test_teams[1].member_count = 1;
+    test_teams[1].is_ready = 1;
+    test_teams[1].leader_idx = 0;
+    snprintf(test_teams[1].members[0], 32, "bob");
 
     ClientSession session;
     memset(&session, 0, sizeof(session));
     session.socket_fd = sv[0];
-    session.team_id = 0;
+    session.team_id = 1;
+    session.lobby_id = 1;
     session.role = ROLE_LEADER;
     session.state = STATE_IN_TEAM;
     snprintf(session.username, sizeof(session.username), "alice");
@@ -95,17 +120,17 @@ int main(void) {
     a->resources.iron = 0;
 
     pthread_mutex_lock(&g_game_state.state_mutex);
-    economy_on_castle_owner(1, 0);
+    economy_on_castle_owner(1, 1, 1);
     pthread_mutex_unlock(&g_game_state.state_mutex);
-    time_t gold_at = g_game_state.castles[0].next_gold_at;
+    time_t gold_at = test_lobby.castles[0].next_gold_at;
     now = time(NULL);
-    assert(g_game_state.castles[0].owner_team_id == 0);
-    assert(g_game_state.castles[0].gold_owner_id == 0);
+    assert(test_lobby.castles[0].owner_team_id == 1);
+    assert(test_lobby.castles[0].gold_owner_id == 1);
     assert(gold_at >= now + TICK_INTERVAL_SEC - 1);
     assert(a->resources.gold == 0);
     printf("capture schedules gold +30s, no immediate gold\n");
 
-    g_game_state.castles[0].next_gold_at = time(NULL) - 80;
+    test_lobby.castles[0].next_gold_at = time(NULL) - 80;
 
     pthread_t ticker;
     assert(pthread_create(&ticker, NULL, ticker_thread_func, NULL) == 0);
@@ -115,7 +140,7 @@ int main(void) {
     assert(a->resources.iron == YIELD_IRON);
     assert(a->resources.gold == YIELD_GOLD);
     assert(a->mines[1].next_yield_at > time(NULL));
-    assert(g_game_state.castles[0].next_gold_at > time(NULL));
+    assert(test_lobby.castles[0].next_gold_at > time(NULL));
     int iron_after = a->resources.iron;
     int gold_after = a->resources.gold;
     pthread_mutex_unlock(&g_game_state.state_mutex);

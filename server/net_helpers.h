@@ -39,6 +39,9 @@ void send_to_user(const char *username, const char *event, cJSON *payload);
  */
 void broadcast_to_team(int team_id, const char *event, cJSON *payload);
 
+/** Broadcast a push event to every connected member of `lobby_id`. */
+void broadcast_to_lobby(int lobby_id, const char *event, cJSON *payload);
+
 /**
  * Broadcast a push event to ALL connected, authenticated clients.
  */

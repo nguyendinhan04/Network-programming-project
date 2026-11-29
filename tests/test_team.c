@@ -1,0 +1,341 @@
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include "game_state.h"
+#include "session.h"
+#include "modules/team.h"
+#include "../common/cJSON.h"
+
+GameState g_game_state;
+
+typedef struct {
+    int client_fd;
+    int peer_fd;
+    ClientSession *session;
+} TestClient;
+
+static void read_json_line(int fd, char *line, size_t capacity) {
+    size_t used = 0;
+    while (used + 1 < capacity) {
+        char ch;
+        ssize_t count = recv(fd, &ch, 1, 0);
+        assert(count == 1);
+        if (ch == '\n') break;
+        if (ch != '\r') line[used++] = ch;
+    }
+    line[used] = '\0';
+}
+
+static cJSON *read_json(int fd) {
+    char line[BUFFER_SIZE];
+    read_json_line(fd, line, sizeof(line));
+    cJSON *json = cJSON_Parse(line);
+    assert(json != NULL);
+    return json;
+}
+
+static void assert_response(int fd, int expected_status) {
+    cJSON *json = read_json(fd);
+    cJSON *status = cJSON_GetObjectItem(json, "status");
+    assert(status && status->valueint == expected_status);
+    cJSON_Delete(json);
+}
+
+static void assert_event(int fd, const char *expected_event) {
+    cJSON *json = read_json(fd);
+    cJSON *event = cJSON_GetObjectItem(json, "event");
+    assert(event && cJSON_IsString(event));
+    assert(strcmp(event->valuestring, expected_event) == 0);
+    cJSON_Delete(json);
+}
+
+static TestClient create_client(const char *username) {
+    int sockets[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0);
+    ClientSession *session = session_create(sockets[0], "127.0.0.1");
+    assert(session != NULL);
+    strncpy(session->username, username, sizeof(session->username) - 1);
+    strncpy(session->token, "test-token", sizeof(session->token) - 1);
+    session->state = STATE_LOBBY;
+    session->team_id = -1;
+
+    TestClient client = { sockets[0], sockets[1], session };
+    return client;
+}
+
+static void destroy_client(TestClient *client) {
+    session_destroy(client->client_fd);
+    close(client->client_fd);
+    close(client->peer_fd);
+}
+
+static cJSON *parse_data(const char *text) {
+    cJSON *data = cJSON_Parse(text);
+    assert(data && cJSON_IsObject(data));
+    return data;
+}
+
+static void call_handler(void (*handler)(ClientSession *, cJSON *),
+                         ClientSession *session, const char *data) {
+    cJSON *payload = parse_data(data);
+    handler(session, payload);
+    cJSON_Delete(payload);
+}
+
+static void drain_team_updates(TestClient *a, TestClient *b, TestClient *c) {
+    assert_event(a->peer_fd, EVENT_TEAM_UPDATE);
+    assert_event(b->peer_fd, EVENT_TEAM_UPDATE);
+    assert_event(c->peer_fd, EVENT_TEAM_UPDATE);
+}
+
+static void drain_lobby_updates(TestClient *a, TestClient *b, TestClient *c) {
+    assert_event(a->peer_fd, EVENT_LOBBY_UPDATED);
+    assert_event(b->peer_fd, EVENT_LOBBY_UPDATED);
+    assert_event(c->peer_fd, EVENT_LOBBY_UPDATED);
+}
+
+static void drain_created_team(TestClient *clients, int count,
+                               int response_index) {
+    for (int i = 0; i < count; ++i) {
+        if (i == response_index) assert_response(clients[i].peer_fd, STATUS_OK);
+        assert_event(clients[i].peer_fd, EVENT_TEAM_UPDATE);
+        assert_event(clients[i].peer_fd, EVENT_LOBBY_UPDATED);
+    }
+}
+
+int main(void) {
+    memset(&g_game_state, 0, sizeof(g_game_state));
+    assert(pthread_mutex_init(&g_game_state.state_mutex, NULL) == 0);
+    session_manager_init();
+
+    TestClient alice = create_client("alice");
+    TestClient bob = create_client("bob");
+    TestClient charlie = create_client("charlie");
+
+    call_handler(handle_create_lobby, alice.session, "{\"lobby_name\":\"Alpha\"}");
+    assert_response(alice.peer_fd, STATUS_OK);
+    drain_lobby_updates(&alice, &bob, &charlie);
+    int lobby_id = alice.session->lobby_id;
+    assert(lobby_id > 0);
+
+    char join_lobby_data[64];
+    snprintf(join_lobby_data, sizeof(join_lobby_data), "{\"lobby_id\":%d}", lobby_id + 1);
+    call_handler(handle_join_lobby, bob.session, join_lobby_data);
+    assert_response(bob.peer_fd, STATUS_NOT_FOUND);
+    assert(bob.session->lobby_id == -1);
+
+    snprintf(join_lobby_data, sizeof(join_lobby_data), "{\"lobby_id\":%d}", lobby_id);
+    call_handler(handle_join_lobby, bob.session, join_lobby_data);
+    assert_response(bob.peer_fd, STATUS_OK);
+    drain_lobby_updates(&alice, &bob, &charlie);
+    call_handler(handle_join_lobby, charlie.session, join_lobby_data);
+    assert_response(charlie.peer_fd, STATUS_OK);
+    drain_lobby_updates(&alice, &bob, &charlie);
+
+    call_handler(handle_create_team, alice.session, "{\"team_name\":\"Dragon\"}");
+    assert_response(alice.peer_fd, STATUS_OK);
+    drain_team_updates(&alice, &bob, &charlie);
+    drain_lobby_updates(&alice, &bob, &charlie);
+    assert(alice.session->state == STATE_IN_TEAM);
+    assert(alice.session->role == ROLE_LEADER);
+    assert(alice.session->team_id == 1);
+
+    call_handler(handle_list_teams, alice.session, "{}");
+    cJSON *team_list = read_json(alice.peer_fd);
+    cJSON *team_data = cJSON_GetObjectItem(team_list, "data");
+    cJSON *teams = team_data ? cJSON_GetObjectItem(team_data, "teams") : NULL;
+    cJSON *first_team = teams ? cJSON_GetArrayItem(teams, 0) : NULL;
+    cJSON *member_count = first_team ? cJSON_GetObjectItem(first_team, "member_count") : NULL;
+    assert(member_count && member_count->valueint == 1);
+    cJSON_Delete(team_list);
+
+    call_handler(handle_request_join, bob.session, "{\"team_id\":1}");
+    assert_event(alice.peer_fd, EVENT_JOIN_REQUEST);
+    assert_response(bob.peer_fd, STATUS_OK);
+
+    call_handler(handle_approve_join, alice.session,
+                 "{\"request_id\":1,\"accept\":true}");
+    assert_response(alice.peer_fd, STATUS_OK);
+    drain_team_updates(&alice, &bob, &charlie);
+    assert(bob.session->team_id == alice.session->team_id);
+    assert(g_game_state.teams[0].member_count == 2);
+    assert(g_game_state.teams[0].member_ready[1] == 0);
+
+    call_handler(handle_list_members, bob.session, "{}");
+    cJSON *member_list = read_json(bob.peer_fd);
+    cJSON *member_data = cJSON_GetObjectItem(member_list, "data");
+    cJSON *members = member_data ? cJSON_GetObjectItem(member_data, "members") : NULL;
+    cJSON *leader_member = members ? cJSON_GetArrayItem(members, 0) : NULL;
+    cJSON *leader_role = leader_member ? cJSON_GetObjectItem(leader_member, "role") : NULL;
+    assert(leader_role && strcmp(leader_role->valuestring, "LEADER") == 0);
+    cJSON_Delete(member_list);
+
+    call_handler(handle_request_join, charlie.session, "{\"team_id\":1}");
+    assert_event(alice.peer_fd, EVENT_JOIN_REQUEST);
+    assert_response(charlie.peer_fd, STATUS_OK);
+    call_handler(handle_approve_join, alice.session,
+                 "{\"request_id\":2,\"accept\":false}");
+    assert_response(alice.peer_fd, STATUS_OK);
+    assert(charlie.session->team_id == -1);
+
+    call_handler(handle_invite_player, alice.session, "{\"username\":\"charlie\"}");
+    assert_event(charlie.peer_fd, EVENT_TEAM_INVITE);
+    assert_response(alice.peer_fd, STATUS_OK);
+    call_handler(handle_respond_invite, charlie.session,
+                 "{\"invite_id\":1,\"accept\":false}");
+    assert_response(charlie.peer_fd, STATUS_OK);
+
+    call_handler(handle_invite_player, alice.session, "{\"username\":\"charlie\"}");
+    assert_event(charlie.peer_fd, EVENT_TEAM_INVITE);
+    assert_response(alice.peer_fd, STATUS_OK);
+
+    call_handler(handle_respond_invite, charlie.session,
+                 "{\"invite_id\":2,\"accept\":true}");
+    assert_response(charlie.peer_fd, STATUS_OK);
+    drain_team_updates(&alice, &bob, &charlie);
+    assert(g_game_state.teams[0].member_count == 3);
+
+    call_handler(handle_toggle_ready, alice.session, "{\"ready\":true}");
+    assert_response(alice.peer_fd, STATUS_OK);
+    drain_team_updates(&alice, &bob, &charlie);
+    assert(g_game_state.teams[0].is_ready == 0);
+
+    call_handler(handle_toggle_ready, bob.session, "{\"ready\":true}");
+    assert_response(bob.peer_fd, STATUS_OK);
+    drain_team_updates(&alice, &bob, &charlie);
+    assert(g_game_state.teams[0].is_ready == 0);
+
+    call_handler(handle_toggle_ready, charlie.session, "{\"ready\":true}");
+    assert_response(charlie.peer_fd, STATUS_OK);
+    drain_team_updates(&alice, &bob, &charlie);
+    assert(g_game_state.teams[0].is_ready == 1);
+
+    call_handler(handle_kick_member, bob.session, "{\"target\":\"charlie\"}");
+    assert_response(bob.peer_fd, STATUS_FORBIDDEN);
+    call_handler(handle_kick_member, alice.session, "{\"target\":\"alice\"}");
+    assert_response(alice.peer_fd, STATUS_BAD_REQUEST);
+
+    call_handler(handle_kick_member, alice.session, "{\"target\":\"charlie\"}");
+    assert_response(alice.peer_fd, STATUS_OK);
+    drain_team_updates(&alice, &bob, &charlie);
+    assert(charlie.session->team_id == -1);
+    assert(charlie.session->state == STATE_LOBBY);
+    assert(g_game_state.teams[0].member_count == 2);
+
+    call_handler(handle_leave_team, alice.session, "{}");
+    assert_response(alice.peer_fd, STATUS_OK);
+    drain_team_updates(&alice, &bob, &charlie);
+    drain_lobby_updates(&alice, &bob, &charlie);
+    assert(alice.session->team_id == -1);
+    assert(bob.session->role == ROLE_LEADER);
+    assert(strcmp(g_game_state.lobbies[0].owner_username, "bob") == 0);
+
+    call_handler(handle_disband_team, bob.session, "{}");
+    drain_lobby_updates(&alice, &bob, &charlie);
+    assert_response(bob.peer_fd, STATUS_OK);
+    assert(g_game_state.team_count == 0);
+    assert(bob.session->state == STATE_LOBBY);
+    assert(bob.session->team_id == -1);
+    assert(g_game_state.lobby_count == 0);
+
+    call_handler(handle_create_lobby, alice.session, "{\"lobby_name\":\"Solo\"}");
+    assert_response(alice.peer_fd, STATUS_OK);
+    drain_lobby_updates(&alice, &bob, &charlie);
+    call_handler(handle_create_team, alice.session, "{\"team_name\":\"Private\"}");
+    assert_response(alice.peer_fd, STATUS_OK);
+    assert_event(alice.peer_fd, EVENT_TEAM_UPDATE);
+    drain_lobby_updates(&alice, &bob, &charlie);
+    int private_team_id = alice.session->team_id;
+
+    call_handler(handle_create_lobby, bob.session, "{\"lobby_name\":\"Other\"}");
+    assert_response(bob.peer_fd, STATUS_OK);
+    drain_lobby_updates(&alice, &bob, &charlie);
+    lobby_id = bob.session->lobby_id;
+    snprintf(join_lobby_data, sizeof(join_lobby_data), "{\"lobby_id\":%d}", lobby_id);
+    call_handler(handle_join_lobby, charlie.session, join_lobby_data);
+    assert_response(charlie.peer_fd, STATUS_OK);
+    drain_lobby_updates(&alice, &bob, &charlie);
+
+    call_handler(handle_list_teams, charlie.session, "{}");
+    cJSON *isolated_list = read_json(charlie.peer_fd);
+    cJSON *isolated_data = cJSON_GetObjectItem(isolated_list, "data");
+    cJSON *isolated_teams = isolated_data ?
+                            cJSON_GetObjectItem(isolated_data, "teams") : NULL;
+    assert(isolated_teams && cJSON_GetArraySize(isolated_teams) == 0);
+    cJSON_Delete(isolated_list);
+
+    char cross_lobby_request[64];
+    snprintf(cross_lobby_request, sizeof(cross_lobby_request),
+             "{\"team_id\":%d}", private_team_id);
+    call_handler(handle_request_join, charlie.session, cross_lobby_request);
+    assert_response(charlie.peer_fd, STATUS_BAD_REQUEST);
+    assert(alice.session->team_id == private_team_id);
+    assert(charlie.session->team_id == -1);
+
+    call_handler(handle_leave_lobby, bob.session, "{}");
+    drain_lobby_updates(&alice, &bob, &charlie);
+    assert_response(bob.peer_fd, STATUS_OK);
+    assert(charlie.session->lobby_id == -1);
+
+    call_handler(handle_disband_team, alice.session, "{}");
+    drain_lobby_updates(&alice, &bob, &charlie);
+    assert_response(alice.peer_fd, STATUS_OK);
+    assert(g_game_state.team_count == 0);
+    assert(g_game_state.lobby_count == 0);
+
+    TestClient clients[9];
+    clients[0] = alice;
+    clients[1] = bob;
+    clients[2] = charlie;
+    TestClient extra[6];
+    char usernames[6][32];
+    for (int i = 0; i < 6; ++i) {
+        snprintf(usernames[i], sizeof(usernames[i]), "player%d", i);
+        extra[i] = create_client(usernames[i]);
+        clients[i + 3] = extra[i];
+    }
+
+    call_handler(handle_create_lobby, clients[0].session,
+                 "{\"lobby_name\":\"Limit\"}");
+    assert_response(clients[0].peer_fd, STATUS_OK);
+    for (int i = 0; i < 9; ++i) assert_event(clients[i].peer_fd, EVENT_LOBBY_UPDATED);
+    lobby_id = clients[0].session->lobby_id;
+    snprintf(join_lobby_data, sizeof(join_lobby_data), "{\"lobby_id\":%d}", lobby_id);
+    for (int i = 1; i < 9; ++i) {
+        call_handler(handle_join_lobby, clients[i].session, join_lobby_data);
+        assert_response(clients[i].peer_fd, STATUS_OK);
+        for (int j = 0; j < 9; ++j) {
+            assert_event(clients[j].peer_fd, EVENT_LOBBY_UPDATED);
+        }
+    }
+    for (int i = 0; i < 8; ++i) {
+        char team_data[64];
+        snprintf(team_data, sizeof(team_data), "{\"team_name\":\"Team%d\"}", i);
+        call_handler(handle_create_team, clients[i].session, team_data);
+        drain_created_team(clients, 9, i);
+    }
+    call_handler(handle_create_team, clients[8].session,
+                 "{\"team_name\":\"Overflow\"}");
+    assert_response(clients[8].peer_fd, STATUS_CONFLICT);
+    assert(g_game_state.team_count == 8);
+
+    call_handler(handle_list_teams, clients[8].session, "{}");
+    cJSON *limited_list = read_json(clients[8].peer_fd);
+    cJSON *limited_data = cJSON_GetObjectItem(limited_list, "data");
+    cJSON *limited_teams = limited_data ?
+                           cJSON_GetObjectItem(limited_data, "teams") : NULL;
+    assert(limited_teams && cJSON_GetArraySize(limited_teams) == 8);
+    cJSON_Delete(limited_list);
+
+    game_state_release_dynamic_state();
+    destroy_client(&alice);
+    destroy_client(&bob);
+    destroy_client(&charlie);
+    for (int i = 0; i < 6; ++i) destroy_client(&extra[i]);
+    pthread_mutex_destroy(&g_game_state.state_mutex);
+    puts("Team management tests passed.");
+    return 0;
+}
