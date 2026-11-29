@@ -33,7 +33,7 @@ void handle_attack_castle(ClientSession *session, cJSON *data) {
 void handle_occupy_castle(ClientSession *session, cJSON *data) {
     // TV4: Implement here.
     // While holding state_mutex, after a successful capture call
-    // economy_on_castle_owner(castle_id, new_team_id) so gold starts
+    // economy_on_castle_owner(lobby_id, castle_id, new_team_id) so gold starts
     // from this moment. Pass -1 to clear gold when the castle is released.
     (void)session; (void)data;
 }
@@ -49,11 +49,11 @@ void combat_prepare_castles(Castle castles[CASTLE_COUNT]) {
 void handle_castle_question(ClientSession *session, cJSON *data) {
     (void)data;
     send_response(session, STATUS_ERROR,
-                  "Cau hoi lau dai dang duoc TV4 phat trien", NULL);
+                  "Castle questions are still in development", NULL);
 }
 
 void handle_castle_answer(ClientSession *session, cJSON *data) {
     (void)data;
     send_response(session, STATUS_ERROR,
-                  "Chiem lau dai dang duoc TV4 phat trien", NULL);
+                  "Castle capture is still in development", NULL);
 }

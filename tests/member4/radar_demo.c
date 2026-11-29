@@ -11,14 +11,22 @@
 #include "../../server/game_state.h"
 #include "../../server/member4/combat_data.h"
 #include "../../server/modules/combat.h"
+#include "../../server/modules/economy.h"
 #include "../../server/net_helpers.h"
 
-GameState g_game_state = {.state_mutex = PTHREAD_MUTEX_INITIALIZER};
+enum { FIXTURE_LOBBY_ID = 7 };
+static Lobby fixture_lobby = {.lobby_id = FIXTURE_LOBBY_ID};
+static Team fixture_teams[2];
+
+GameState g_game_state = {
+    .lobbies = &fixture_lobby, .lobby_count = 1, .teams = fixture_teams,
+    .state_mutex = PTHREAD_MUTEX_INITIALIZER,
+};
 
 static void prepare_demo_match(bool defended) {
     pthread_mutex_lock(&g_game_state.state_mutex);
     g_game_state.teams[0] = (Team){
-        .team_id = MEMBER4_RADAR_DEMO_TEAM_ID, .team_name = "Blue Team",
+        .lobby_id = FIXTURE_LOBBY_ID, .team_id = MEMBER4_RADAR_DEMO_TEAM_ID, .team_name = "Blue Team",
         .members = {"radar_guest"}, .member_count = 1,
         .stock = {
             [ITEM_FENCE] = 1, [ITEM_WOOD_WALL] = 2, [ITEM_STONE_WALL] = 1, [ITEM_LEGEND_WALL] = 1,
@@ -30,13 +38,13 @@ static void prepare_demo_match(bool defended) {
     strcpy(g_game_state.teams[1].team_name, "Red Team");
     strcpy(g_game_state.teams[1].members[0], "radar_rival");
     g_game_state.team_count = 2;
-    combat_prepare_castles();
+    combat_prepare_castles(fixture_lobby.castles);
 
     /* Keep the equip scenarios at castles 1 and 2. Castle 3 belongs to the
      * rival team and starts with stone outside wood, to demo both ATK thresholds. */
     if (defended) {
-        g_game_state.castles[0].owner_team_id = g_game_state.teams[0].team_id;
-        Castle *castle = &g_game_state.castles[1];
+        fixture_lobby.castles[0].owner_team_id = g_game_state.teams[0].team_id;
+        Castle *castle = &fixture_lobby.castles[1];
         const ItemId items[] = {ITEM_STONE_WALL, ITEM_WOOD_WALL, ITEM_FENCE};
         castle->owner_team_id = g_game_state.teams[0].team_id;
         for (size_t i = 0; i < sizeof(items) / sizeof(items[0]); ++i) {
@@ -46,15 +54,15 @@ static void prepare_demo_match(bool defended) {
             layer->def_value = item->defense;
             castle->def_total += item->defense;
         }
-        g_game_state.castles[2].owner_team_id = g_game_state.teams[1].team_id;
-        g_game_state.castles[2].def_layers[0] = (DefLayer){"wood_wall", 1000};
-        g_game_state.castles[2].def_layers[1] = (DefLayer){"stone_wall", 3000};
-        g_game_state.castles[2].def_layer_count = 2;
-        g_game_state.castles[2].def_total = 4000;
+        fixture_lobby.castles[2].owner_team_id = g_game_state.teams[1].team_id;
+        fixture_lobby.castles[2].def_layers[0] = (DefLayer){"wood_wall", 1000};
+        fixture_lobby.castles[2].def_layers[1] = (DefLayer){"stone_wall", 3000};
+        fixture_lobby.castles[2].def_layer_count = 2;
+        fixture_lobby.castles[2].def_total = 4000;
     }
-    g_game_state.start_time = time(NULL);
-    g_game_state.end_time = g_game_state.start_time + GAME_DURATION_SEC;
-    g_game_state.is_running = 1;
+    fixture_lobby.start_time = time(NULL);
+    fixture_lobby.end_time = fixture_lobby.start_time + GAME_DURATION_SEC;
+    fixture_lobby.is_running = 1;
     pthread_mutex_unlock(&g_game_state.state_mutex);
 }
 
@@ -78,12 +86,15 @@ static void dispatch_demo_request(ClientSession *session, const char *line) {
          * participates or receives broadcasts. Subsequent requests keep it. */
         if (session->state != STATE_IN_GAME) {
             strcpy(session->username, team->members[0]);
+            session->lobby_id = FIXTURE_LOBBY_ID;
             session->team_id = team->team_id;
             session->state = STATE_IN_GAME;
         }
         cJSON *data = cJSON_GetObjectItemCaseSensitive(request, "data");
         if (strcmp(command, CMD_GET_CASTLE_INFO) == 0) {
             handle_get_castle_info(session, data);
+        } else if (strcmp(command, CMD_GET_RESOURCES) == 0) {
+            handle_get_resources(session, data);
         } else if (strcmp(command, CMD_EQUIP_DEFENSE) == 0) {
             handle_equip_defense(session, data);
         } else if (strcmp(command, CMD_ATTACK_CASTLE) == 0) {

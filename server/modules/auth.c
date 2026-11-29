@@ -16,7 +16,7 @@ void handle_register(ClientSession *session, cJSON *data) {
     if (!session) return;
 
     if (!data) {
-        send_response(session, STATUS_BAD_REQUEST, "Du lieu yeu cau khong hop le", NULL);
+        send_response(session, STATUS_BAD_REQUEST, "Invalid request data", NULL);
         return;
     }
 
@@ -24,7 +24,7 @@ void handle_register(ClientSession *session, cJSON *data) {
     cJSON *p_item = cJSON_GetObjectItem(data, "password");
 
     if (!u_item || !cJSON_IsString(u_item) || !p_item || !cJSON_IsString(p_item)) {
-        send_response(session, STATUS_BAD_REQUEST, "Yeu cau username va password hop le", NULL);
+        send_response(session, STATUS_BAD_REQUEST, "A valid username and password are required", NULL);
         return;
     }
 
@@ -32,20 +32,20 @@ void handle_register(ClientSession *session, cJSON *data) {
     const char *password = p_item->valuestring;
 
     if (strlen(username) < 3 || strlen(username) > 30 || strlen(password) < 1) {
-        send_response(session, STATUS_BAD_REQUEST, "Username phai tu 3-30 ky tu va password khong duoc de trong", NULL);
+        send_response(session, STATUS_BAD_REQUEST, "Username must be 3 to 30 characters long and password must be nonempty", NULL);
         return;
     }
 
     int rc = db_register_user(username, password);
     if (rc == 0) {
         log_event(LOG_INFO, session->client_ip, username, "Dang ky tai khoan moi thanh cong");
-        send_response(session, STATUS_OK, "Dang ky tai khoan thanh cong", NULL);
+        send_response(session, STATUS_OK, "Account registered successfully", NULL);
     } else if (rc == 1) {
         log_event(LOG_WARNING, session->client_ip, username, "Dang ky that bai: Ten dang nhap da ton tai");
-        send_response(session, STATUS_CONFLICT, "Ten dang nhap da ton tai", NULL);
+        send_response(session, STATUS_CONFLICT, "Username already exists", NULL);
     } else {
         log_event(LOG_ERROR, session->client_ip, username, "Loi he thong database khi dang ky");
-        send_response(session, STATUS_ERROR, "Loi he thong database", NULL);
+        send_response(session, STATUS_ERROR, "Database error", NULL);
     }
 }
 
@@ -53,7 +53,7 @@ void handle_login(ClientSession *session, cJSON *data) {
     if (!session) return;
 
     if (!data) {
-        send_response(session, STATUS_BAD_REQUEST, "Du lieu yeu cau khong hop le", NULL);
+        send_response(session, STATUS_BAD_REQUEST, "Invalid request data", NULL);
         return;
     }
 
@@ -61,7 +61,7 @@ void handle_login(ClientSession *session, cJSON *data) {
     cJSON *p_item = cJSON_GetObjectItem(data, "password");
 
     if (!u_item || !cJSON_IsString(u_item) || !p_item || !cJSON_IsString(p_item)) {
-        send_response(session, STATUS_BAD_REQUEST, "Yeu cau username va password", NULL);
+        send_response(session, STATUS_BAD_REQUEST, "Username and password are required", NULL);
         return;
     }
 
@@ -70,7 +70,7 @@ void handle_login(ClientSession *session, cJSON *data) {
 
     // Kiểm tra nếu session hiện tại đã login rồi
     if (session->state != STATE_UNAUTHENTICATED) {
-        send_response(session, STATUS_BAD_REQUEST, "Phien ket noi nay da dang nhap roi", NULL);
+        send_response(session, STATUS_BAD_REQUEST, "This session is already logged in", NULL);
         return;
     }
 
@@ -79,7 +79,7 @@ void handle_login(ClientSession *session, cJSON *data) {
     if (existing != NULL) {
         log_event(LOG_WARNING, session->client_ip, username,
                   "Tu choi dang nhap: Tai khoan dang online tai mot session khac (fd=%d)", existing->socket_fd);
-        send_response(session, STATUS_CONFLICT, "Tai khoan dang duoc dang nhap o mot thiet bi/cua so khac", NULL);
+        send_response(session, STATUS_CONFLICT, "This account is already logged in on another device or window", NULL);
         return;
     }
 
@@ -103,13 +103,13 @@ void handle_login(ClientSession *session, cJSON *data) {
         cJSON_AddStringToObject(res_data, "username", session->username);
         cJSON_AddStringToObject(res_data, "role", "MEMBER");
 
-        send_response(session, STATUS_OK, "Dang nhap thanh cong", res_data);
+        send_response(session, STATUS_OK, "Logged in successfully", res_data);
     } else if (ok == 0) {
         log_event(LOG_WARNING, session->client_ip, username, "Dang nhap that bai: Sai ten dang nhap hoac mat khau");
-        send_response(session, STATUS_UNAUTHORIZED, "Sai ten dang nhap hoac mat khau", NULL);
+        send_response(session, STATUS_UNAUTHORIZED, "Invalid username or password", NULL);
     } else {
         log_event(LOG_ERROR, session->client_ip, username, "Loi database khi xac thuc");
-        send_response(session, STATUS_ERROR, "Loi he thong database", NULL);
+        send_response(session, STATUS_ERROR, "Database error", NULL);
     }
 }
 
@@ -119,7 +119,7 @@ void handle_logout(ClientSession *session, cJSON *data) {
 
     if (session->state == STATE_UNAUTHENTICATED || session->token[0] == '\0' ||
         session_find_by_token(session->token) != session) {
-        send_response(session, STATUS_UNAUTHORIZED, "Phien dang nhap khong hop le", NULL);
+        send_response(session, STATUS_UNAUTHORIZED, "Invalid login session", NULL);
         return;
     }
 
@@ -133,5 +133,5 @@ void handle_logout(ClientSession *session, cJSON *data) {
     session->lobby_id = -1;
     session->team_id = -1;
 
-    send_response(session, STATUS_OK, "Dang xuat thanh cong", NULL);
+    send_response(session, STATUS_OK, "Logged out successfully", NULL);
 }

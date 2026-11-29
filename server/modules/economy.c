@@ -487,7 +487,7 @@ void handle_start_game(ClientSession *session, cJSON *data) {
     (void)data;
     if (!session) return;
     if (session->lobby_id < 0) {
-        send_response(session, STATUS_FORBIDDEN, "Ban chua o trong Lobby", NULL);
+        send_response(session, STATUS_FORBIDDEN, "You are not in a lobby", NULL);
         return;
     }
 
@@ -513,7 +513,7 @@ void handle_start_game(ClientSession *session, cJSON *data) {
     }
     if (lobby->is_running) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_CONFLICT, "Tran dau da bat dau", NULL);
+        send_response(session, STATUS_CONFLICT, "The match has already started", NULL);
         return;
     }
     int team_count = playing_team_count(lobby->lobby_id);
@@ -521,7 +521,7 @@ void handle_start_game(ClientSession *session, cJSON *data) {
         !all_playing_teams_ready(lobby->lobby_id)) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
         send_response(session, STATUS_CONFLICT,
-                      "Can it nhat 2 doi, moi nguoi phai thuoc team va cac team deu Ready", NULL);
+                      "At least two teams are required, every player must be on a team, and all teams must be ready", NULL);
         return;
     }
 
@@ -556,7 +556,7 @@ void handle_start_game(ClientSession *session, cJSON *data) {
     log_event(LOG_ACTION, session->client_ip, session->username,
               "START_GAME end_time=%ld", (long)(now + GAME_DURATION_SEC));
 
-    send_response(session, STATUS_OK, "Tran dau bat dau", payload);
+    send_response(session, STATUS_OK, "Match started", payload);
     broadcast_to_lobby(lobby_id, EVENT_GAME_STARTED, event);
 }
 
@@ -572,19 +572,19 @@ static int mine_access_ok(ClientSession *session, Team *team, int my_idx,
         cJSON_AddNumberToObject(d, "site_id", mine->site_id);
         cJSON_AddNumberToObject(d, "unlock_at", (double)mine->unlock_at);
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_FORBIDDEN, "Bai dang bi khoa", d);
+        send_response(session, STATUS_FORBIDDEN, "The mining site is locked", d);
         return 0;
     }
     int held = held_site(team, my_idx);
     int this_idx = mine->site_id - 1;
     if (held >= 0 && held != this_idx) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_CONFLICT, "Ban dang khai thac bai khac", NULL);
+        send_response(session, STATUS_CONFLICT, "You are already mining at another site", NULL);
         return 0;
     }
     if (mine->has_target && mine->miner_idx >= 0 && mine->miner_idx != my_idx) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_CONFLICT, "Bai dang co dong doi khai thac", NULL);
+        send_response(session, STATUS_CONFLICT, "A teammate is already mining at this site", NULL);
         return 0;
     }
     return 1;
@@ -593,12 +593,12 @@ static int mine_access_ok(ClientSession *session, Team *team, int my_idx,
 void handle_get_question(ClientSession *session, cJSON *data) {
     if (!session) return;
     if (!data) {
-        send_response(session, STATUS_BAD_REQUEST, "Du lieu yeu cau khong hop le", NULL);
+        send_response(session, STATUS_BAD_REQUEST, "Invalid request data", NULL);
         return;
     }
     cJSON *scope = cJSON_GetObjectItem(data, "scope");
     if (!cJSON_IsString(scope)) {
-        send_response(session, STATUS_BAD_REQUEST, "Thieu scope", NULL);
+        send_response(session, STATUS_BAD_REQUEST, "Missing scope", NULL);
         return;
     }
     if (strcmp(scope->valuestring, "castle") == 0) {
@@ -606,7 +606,7 @@ void handle_get_question(ClientSession *session, cJSON *data) {
         return;
     }
     if (strcmp(scope->valuestring, "mine") != 0) {
-        send_response(session, STATUS_BAD_REQUEST, "scope khong hop le", NULL);
+        send_response(session, STATUS_BAD_REQUEST, "Invalid scope", NULL);
         return;
     }
 
@@ -615,19 +615,19 @@ void handle_get_question(ClientSession *session, cJSON *data) {
     ResourceType res;
     if (!cJSON_IsNumber(site_item) || !cJSON_IsString(res_item) ||
         !parse_resource(res_item->valuestring, &res)) {
-        send_response(session, STATUS_BAD_REQUEST, "Thieu site_id hoac resource", NULL);
+        send_response(session, STATUS_BAD_REQUEST, "Missing site_id or resource", NULL);
         return;
     }
     int site_id = site_item->valueint;
     if (site_id < 1 || site_id > MINE_COUNT) {
-        send_response(session, STATUS_BAD_REQUEST, "site_id khong hop le", NULL);
+        send_response(session, STATUS_BAD_REQUEST, "Invalid site_id", NULL);
         return;
     }
 
     ensure_questions();
     const MineQuestion *q = find_question(site_id, res);
     if (!q) {
-        send_response(session, STATUS_ERROR, "Khong co cau hoi cho bai nay", NULL);
+        send_response(session, STATUS_ERROR, "No question is available for this mining site", NULL);
         return;
     }
 
@@ -635,13 +635,13 @@ void handle_get_question(ClientSession *session, cJSON *data) {
     Team *team = find_team(session->team_id);
     if (!team || team->lobby_id != session->lobby_id) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_FORBIDDEN, "Ban chua o trong doi", NULL);
+        send_response(session, STATUS_FORBIDDEN, "You are not on a team", NULL);
         return;
     }
     int my_idx = member_index(team, session->username);
     if (my_idx < 0) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_FORBIDDEN, "Ban khong thuoc doi nay", NULL);
+        send_response(session, STATUS_FORBIDDEN, "You are not a member of this team", NULL);
         return;
     }
     TeamMine *mine = &team->mines[site_id - 1];
@@ -656,12 +656,12 @@ void handle_get_question(ClientSession *session, cJSON *data) {
 void handle_submit_answer(ClientSession *session, cJSON *data) {
     if (!session) return;
     if (!data) {
-        send_response(session, STATUS_BAD_REQUEST, "Du lieu yeu cau khong hop le", NULL);
+        send_response(session, STATUS_BAD_REQUEST, "Invalid request data", NULL);
         return;
     }
     cJSON *scope = cJSON_GetObjectItem(data, "scope");
     if (!cJSON_IsString(scope)) {
-        send_response(session, STATUS_BAD_REQUEST, "Thieu scope", NULL);
+        send_response(session, STATUS_BAD_REQUEST, "Missing scope", NULL);
         return;
     }
     if (strcmp(scope->valuestring, "castle") == 0) {
@@ -669,33 +669,33 @@ void handle_submit_answer(ClientSession *session, cJSON *data) {
         return;
     }
     if (strcmp(scope->valuestring, "mine") != 0) {
-        send_response(session, STATUS_BAD_REQUEST, "scope khong hop le", NULL);
+        send_response(session, STATUS_BAD_REQUEST, "Invalid scope", NULL);
         return;
     }
 
     cJSON *qid_item = cJSON_GetObjectItem(data, "question_id");
     cJSON *ans_item = cJSON_GetObjectItem(data, "answer");
     if (!cJSON_IsString(qid_item) || !cJSON_IsNumber(ans_item)) {
-        send_response(session, STATUS_BAD_REQUEST, "Thieu question_id hoac answer", NULL);
+        send_response(session, STATUS_BAD_REQUEST, "Missing question_id or answer", NULL);
         return;
     }
     int site_id = 0;
     ResourceType res;
     if (!parse_question_id(qid_item->valuestring, &site_id, &res) ||
         site_id < 1 || site_id > MINE_COUNT) {
-        send_response(session, STATUS_BAD_REQUEST, "question_id khong hop le", NULL);
+        send_response(session, STATUS_BAD_REQUEST, "Invalid question_id", NULL);
         return;
     }
     int answer = ans_item->valueint;
     if (answer < 0 || answer > 3) {
-        send_response(session, STATUS_BAD_REQUEST, "answer phai tu 0 den 3", NULL);
+        send_response(session, STATUS_BAD_REQUEST, "answer must be between 0 and 3", NULL);
         return;
     }
 
     ensure_questions();
     const MineQuestion *q = find_question(site_id, res);
     if (!q) {
-        send_response(session, STATUS_BAD_REQUEST, "Khong co cau hoi nay", NULL);
+        send_response(session, STATUS_BAD_REQUEST, "Question not found", NULL);
         return;
     }
 
@@ -703,13 +703,13 @@ void handle_submit_answer(ClientSession *session, cJSON *data) {
     Team *team = find_team(session->team_id);
     if (!team || team->lobby_id != session->lobby_id) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_FORBIDDEN, "Ban chua o trong doi", NULL);
+        send_response(session, STATUS_FORBIDDEN, "You are not on a team", NULL);
         return;
     }
     int my_idx = member_index(team, session->username);
     if (my_idx < 0) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_FORBIDDEN, "Ban khong thuoc doi nay", NULL);
+        send_response(session, STATUS_FORBIDDEN, "You are not a member of this team", NULL);
         return;
     }
     TeamMine *mine = &team->mines[site_id - 1];
@@ -769,24 +769,24 @@ void handle_submit_answer(ClientSession *session, cJSON *data) {
               "MINE site=%d resource=%s correct=%d",
               site_id, resource_name(res), correct);
 
-    send_response(session, STATUS_OK, correct ? "Dung" : "Sai", payload);
+    send_response(session, STATUS_OK, correct ? "Correct" : "Incorrect", payload);
     if (event) broadcast_to_team(team_id, EVENT_MINE_UPDATE, event);
 }
 
 void handle_buy_item(ClientSession *session, cJSON *data) {
     if (!session) return;
     if (!data) {
-        send_response(session, STATUS_BAD_REQUEST, "Du lieu yeu cau khong hop le", NULL);
+        send_response(session, STATUS_BAD_REQUEST, "Invalid request data", NULL);
         return;
     }
     cJSON *item = cJSON_GetObjectItem(data, "item");
     if (!cJSON_IsString(item)) {
-        send_response(session, STATUS_BAD_REQUEST, "Thieu item", NULL);
+        send_response(session, STATUS_BAD_REQUEST, "Missing item", NULL);
         return;
     }
     int id = item_index(item->valuestring);
     if (id < 0) {
-        send_response(session, STATUS_BAD_REQUEST, "Vat pham khong hop le", NULL);
+        send_response(session, STATUS_BAD_REQUEST, "Invalid item", NULL);
         return;
     }
     const ItemPrice *price = &ITEM_PRICES[id];
@@ -795,14 +795,14 @@ void handle_buy_item(ClientSession *session, cJSON *data) {
     Team *team = find_team(session->team_id);
     if (!team || team->lobby_id != session->lobby_id) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_FORBIDDEN, "Ban chua o trong doi", NULL);
+        send_response(session, STATUS_FORBIDDEN, "You are not on a team", NULL);
         return;
     }
     if (team->resources.wood < price->wood ||
         team->resources.stone < price->stone ||
         team->resources.iron < price->iron) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_CONFLICT, "Khong du tai nguyen", NULL);
+        send_response(session, STATUS_CONFLICT, "Insufficient resources", NULL);
         return;
     }
     team->resources.wood -= price->wood;
@@ -821,7 +821,7 @@ void handle_buy_item(ClientSession *session, cJSON *data) {
 
     log_event(LOG_ACTION, session->client_ip, session->username,
               "BUY_ITEM %s", price->name);
-    send_response(session, STATUS_OK, "Mua thanh cong", payload);
+    send_response(session, STATUS_OK, "Purchase successful", payload);
 }
 
 void handle_get_resources(ClientSession *session, cJSON *data) {
@@ -832,7 +832,7 @@ void handle_get_resources(ClientSession *session, cJSON *data) {
     Team *mine_team = find_team(session->team_id);
     if (!mine_team || mine_team->lobby_id != session->lobby_id) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_FORBIDDEN, "Ban chua o trong doi", NULL);
+        send_response(session, STATUS_FORBIDDEN, "You are not on a team", NULL);
         return;
     }
     time_t now = time(NULL);
@@ -874,7 +874,7 @@ void handle_get_resources(ClientSession *session, cJSON *data) {
     pthread_mutex_unlock(&g_game_state.state_mutex);
 
     if (!payload) {
-        send_response(session, STATUS_ERROR, "Khong tao duoc phan hoi", NULL);
+        send_response(session, STATUS_ERROR, "Unable to create the response", NULL);
         return;
     }
     send_response(session, STATUS_OK, "OK", payload);

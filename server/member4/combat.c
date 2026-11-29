@@ -33,8 +33,8 @@ static const CombatItem combat_items[ITEM_COUNT] = {
 static CastleQuestion question_bank[QUESTION_LIMIT];
 static int question_count;
 static int next_question;
-static uint64_t castle_revision[CASTLE_COUNT];
 static uint64_t last_revision;
+
 
 const CombatItem *member4_combat_item(ItemId item) {
     if ((unsigned int)item >= ITEM_COUNT) return NULL;
@@ -120,34 +120,25 @@ bool member4_load_questions(const char *path) {
     return true;
 }
 
-void combat_prepare_castles(void) {
+void combat_prepare_castles(Castle castles[CASTLE_COUNT]) {
     /* TV3 has already taken state_mutex and reset the castles. Reset the
      * TV4 fields in the same critical section before the match becomes visible. */
+    if (!castles) return;
     bool ready = question_count >= 2 && last_revision <= MEMBER4_MAX_REVISION - CASTLE_COUNT;
     for (int i = 0; i < CASTLE_COUNT; ++i) {
-        g_game_state.castles[i] = (Castle){
+        castles[i] = (Castle){
             .castle_id = i + 1,
             .owner_team_id = -1,
             .active_question_id = -1,
             .gold_owner_id = -1,
         };
-        castle_revision[i] = 0;
         if (ready) {
             /* Rotate through the preloaded bank across castles and matches. */
-            g_game_state.castles[i].active_question_id = next_question;
+            castles[i].active_question_id = next_question;
             next_question = (next_question + 1) % question_count;
-            castle_revision[i] = ++last_revision;
+            castles[i].revision = ++last_revision;
         }
     }
-}
-
-/* Caller holds state_mutex. The returned Team pointer is only valid under it. */
-static Team *find_team(int team_id) {
-    if (team_id < 0) return NULL;
-    for (int i = 0; i < g_game_state.team_count; ++i) {
-        if (g_game_state.teams[i].team_id == team_id) return &g_game_state.teams[i];
-    }
-    return NULL;
 }
 
 static bool on_roster(const Team *team, const ClientSession *session) {
@@ -161,7 +152,7 @@ static bool on_roster(const Team *team, const ClientSession *session) {
 /* Snapshot only includes public fields. Push order is oldest to newest in
  * Castle.def_layers, so walk backward to publish the outside wall first. */
 static bool write_snapshot(cJSON *snapshot, const Castle *castle, uint64_t revision) {
-    const Team *owner = find_team(castle->owner_team_id);
+    const Team *owner = game_state_find_team(castle->owner_team_id);
 
     cJSON *layers = cJSON_AddArrayToObject(snapshot, "def_layers");
     if (!layers || !cJSON_AddNumberToObject(snapshot, "castle_id", castle->castle_id) ||
@@ -197,16 +188,18 @@ typedef struct {
 
 /* Match and roster checks share the same lock as stock and castle mutations.
  * The team pointer may only be used before releasing that lock. */
-static Team *participating_team(const ClientSession *session, CastleError *error, const char *join_message) {
-    if (!g_game_state.is_running) {
+static Team *participating_team(const ClientSession *session, Lobby **lobby,
+                                CastleError *error, const char *join_message) {
+    *lobby = session ? game_state_find_lobby(session->lobby_id) : NULL;
+    if (!*lobby || !(*lobby)->is_running) {
         *error = (CastleError){STATUS_BAD_REQUEST, "MATCH_NOT_RUNNING", "The match is not running."};
-    } else if (time(NULL) >= g_game_state.end_time) {
+    } else if (time(NULL) >= (*lobby)->end_time) {
         *error = (CastleError){STATUS_BAD_REQUEST, "MATCH_ENDED", "The match has ended."};
     } else if (!session || session->state != STATE_IN_GAME) {
         *error = (CastleError){STATUS_FORBIDDEN, "PLAYER_NOT_IN_GAME", join_message};
     } else {
-        Team *team = find_team(session->team_id);
-        if (on_roster(team, session)) return team;
+        Team *team = game_state_find_team(session->team_id);
+        if (team && team->lobby_id == (*lobby)->lobby_id && on_roster(team, session)) return team;
         *error = (CastleError){STATUS_FORBIDDEN, "NOT_TEAM_MEMBER", "You are not on a participating team."};
     }
     return NULL;
@@ -238,14 +231,15 @@ void handle_get_castle_info(ClientSession *session, cJSON *data) {
     cJSON *payload = NULL;
 
     pthread_mutex_lock(&g_game_state.state_mutex);
-    if (participating_team(session, &error, "Join the match to view the castle radar.")) {
+    Lobby *lobby;
+    if (participating_team(session, &lobby, &error, "Join the match to view the castle radar.")) {
         payload = cJSON_CreateObject();
         cJSON *castles = payload ? cJSON_AddArrayToObject(payload, "castles") : NULL;
         for (int i = first; castles && i < limit; ++i) {
-            const Castle *castle = &g_game_state.castles[i];
-            if (castle_revision[i] == 0 || castle->active_question_id < 0 ||
+            const Castle *castle = &lobby->castles[i];
+            if (castle->revision == 0 || castle->active_question_id < 0 ||
                 castle->active_question_id >= question_count) {
-                error = (CastleError){STATUS_ERROR, "CASTLE_UNAVAILABLE", "The castle question bank is not ready."};
+                error = (CastleError){MEMBER4_STATUS_CASTLE_UNAVAILABLE, "CASTLE_UNAVAILABLE", "The castle question bank is not ready."};
                 castles = NULL;
             } else {
                 cJSON *snapshot = cJSON_CreateObject();
@@ -253,7 +247,7 @@ void handle_get_castle_info(ClientSession *session, cJSON *data) {
                     cJSON_Delete(snapshot);
                     castles = NULL;
                 } else if (castle->def_layer_count < 0 || castle->def_layer_count > MAX_DEF_LAYERS ||
-                           !write_snapshot(snapshot, castle, castle_revision[i])) {
+                           !write_snapshot(snapshot, castle, castle->revision)) {
                     castles = NULL;
                 }
             }
@@ -334,22 +328,23 @@ void handle_equip_defense(ClientSession *session, cJSON *data) {
         return;
     }
 
-    Castle *castle = &g_game_state.castles[index];
     CastleError error = {0};
     cJSON *reply = NULL;
     cJSON *event = NULL;
     const CombatItem *wall = &combat_items[item];
 
     pthread_mutex_lock(&g_game_state.state_mutex);
-    Team *team = participating_team(session, &error, "Join the match to equip castle walls.");
+    Lobby *lobby;
+    Team *team = participating_team(session, &lobby, &error, "Join the match to equip castle walls.");
+    Castle *castle = team ? &lobby->castles[index] : NULL;
     if (team && castle->owner_team_id != team->team_id) {
-        error = (CastleError){STATUS_FORBIDDEN, "NOT_CASTLE_OWNER", "Only the castle owner can equip walls."};
-    } else if (team && castle_revision[index] != expected) {
-        error = (CastleError){STATUS_CONFLICT, "STALE_CASTLE", "The castle changed. Refresh its defenses and try again."};
+        error = (CastleError){MEMBER4_STATUS_CASTLE_PERMISSION, "NOT_CASTLE_OWNER", "Only the castle owner can equip walls."};
+    } else if (team && castle->revision != expected) {
+        error = (CastleError){MEMBER4_STATUS_STALE, "STALE_CASTLE", "The castle changed. Refresh its defenses and try again."};
     } else if (team && castle->def_layer_count >= MAX_DEF_LAYERS) {
-        error = (CastleError){STATUS_CONFLICT, "DEFENSE_LIMIT", "The castle already has the maximum number of walls."};
+        error = (CastleError){MEMBER4_STATUS_DEFENSE_LIMIT, "DEFENSE_LIMIT", "The castle already has the maximum number of walls."};
     } else if (team && team->stock[item] <= 0) {
-        error = (CastleError){STATUS_CONFLICT, "OUT_OF_STOCK", "Your team has no walls of that type in stock."};
+        error = (CastleError){MEMBER4_STATUS_OUT_OF_STOCK, "OUT_OF_STOCK", "Your team has no walls of that type in stock."};
     } else if (team) {
         /* The snapshot derives question_open from the wall count, so the first
          * wall closes access while retaining the underlying question. Copying
@@ -374,11 +369,12 @@ void handle_equip_defense(ClientSession *session, cJSON *data) {
                 error = (CastleError){STATUS_ERROR, "INTERNAL_ERROR", "Could not build the castle update."};
             } else {
                 *castle = updated;
-                last_revision = castle_revision[index] = revision;
+                last_revision = castle->revision = revision;
                 team->stock[item] = remaining;
             }
         }
     }
+    int lobby_id = lobby ? lobby->lobby_id : -1;
     pthread_mutex_unlock(&g_game_state.state_mutex);
 
     /* Both transport helpers take ownership, and neither runs under the match lock. */
@@ -389,7 +385,7 @@ void handle_equip_defense(ClientSession *session, cJSON *data) {
         return;
     }
     send_response(session, STATUS_OK, "Wall equipped.", reply);
-    broadcast_all(MEMBER4_EVENT_CASTLE_UPDATED, event);
+    broadcast_to_lobby(lobby_id, MEMBER4_EVENT_CASTLE_UPDATED, event);
 }
 
 void handle_attack_castle(ClientSession *session, cJSON *data) {
@@ -402,7 +398,6 @@ void handle_attack_castle(ClientSession *session, cJSON *data) {
         return;
     }
 
-    Castle *castle = &g_game_state.castles[index];
     const CombatItem *weapon = &combat_items[item];
     CastleError error = {0};
     cJSON *reply = NULL;
@@ -410,15 +405,17 @@ void handle_attack_castle(ClientSession *session, cJSON *data) {
     int weak_wall_def = 0;
 
     pthread_mutex_lock(&g_game_state.state_mutex);
-    Team *team = participating_team(session, &error, "Join the match to attack castles.");
+    Lobby *lobby;
+    Team *team = participating_team(session, &lobby, &error, "Join the match to attack castles.");
+    Castle *castle = team ? &lobby->castles[index] : NULL;
     if (team && castle->owner_team_id == team->team_id) {
-        error = (CastleError){STATUS_FORBIDDEN, "OWN_CASTLE", "You cannot attack your own castle."};
-    } else if (team && castle_revision[index] != expected) {
-        error = (CastleError){STATUS_CONFLICT, "STALE_CASTLE", "The castle changed. Refresh its defenses and try again."};
+        error = (CastleError){MEMBER4_STATUS_CASTLE_PERMISSION, "OWN_CASTLE", "You cannot attack your own castle."};
+    } else if (team && castle->revision != expected) {
+        error = (CastleError){MEMBER4_STATUS_STALE, "STALE_CASTLE", "The castle changed. Refresh its defenses and try again."};
     } else if (team && castle->def_layer_count == 0) {
-        error = (CastleError){STATUS_CONFLICT, "NO_DEFENSE", "This castle has no defensive walls."};
+        error = (CastleError){MEMBER4_STATUS_WALL_STATE, "NO_DEFENSE", "This castle has no defensive walls."};
     } else if (team && team->stock[item] <= 0) {
-        error = (CastleError){STATUS_CONFLICT, "OUT_OF_STOCK", "Your team has no weapons of that type in stock."};
+        error = (CastleError){MEMBER4_STATUS_OUT_OF_STOCK, "OUT_OF_STOCK", "Your team has no weapons of that type in stock."};
     } else if (team && (castle->def_layer_count < 0 || castle->def_layer_count > MAX_DEF_LAYERS)) {
         error = (CastleError){STATUS_ERROR, "INTERNAL_ERROR", "Could not read the castle defenses."};
     } else if (team) {
@@ -427,7 +424,7 @@ void handle_attack_castle(ClientSession *session, cJSON *data) {
         const DefLayer *outer = &castle->def_layers[castle->def_layer_count - 1];
         if (weapon->attack < outer->def_value) {
             weak_wall_def = outer->def_value;
-            error = (CastleError){STATUS_CONFLICT, "INSUFFICIENT_ATK",
+            error = (CastleError){MEMBER4_STATUS_INSUFFICIENT_ATK, "INSUFFICIENT_ATK",
                                   "Your weapon is too weak to destroy the outer wall."};
         } else if (last_revision == MEMBER4_MAX_REVISION) {
             error = (CastleError){STATUS_ERROR, "INTERNAL_ERROR", "Could not update the castle defenses."};
@@ -448,11 +445,12 @@ void handle_attack_castle(ClientSession *session, cJSON *data) {
                 error = (CastleError){STATUS_ERROR, "INTERNAL_ERROR", "Could not build the castle update."};
             } else {
                 *castle = updated;
-                last_revision = castle_revision[index] = revision;
+                last_revision = castle->revision = revision;
                 team->stock[item] = remaining;
             }
         }
     }
+    int lobby_id = lobby ? lobby->lobby_id : -1;
     pthread_mutex_unlock(&g_game_state.state_mutex);
 
     /* Use only captured values after unlocking. The transport owns any
@@ -476,7 +474,7 @@ void handle_attack_castle(ClientSession *session, cJSON *data) {
         return;
     }
     send_response(session, STATUS_OK, "Outer wall destroyed.", reply);
-    broadcast_all(MEMBER4_EVENT_CASTLE_UPDATED, event);
+    broadcast_to_lobby(lobby_id, MEMBER4_EVENT_CASTLE_UPDATED, event);
 }
 
 /* The current revision also identifies the question opening: match setup and
@@ -514,23 +512,19 @@ static const char *read_question_target(cJSON *data, int *index) {
     return NULL;
 }
 
-/* Called under state_mutex by both quiz handlers, in protocol order:
- * participation, ownership, defenses, and finally the question bank. */
-static const Team *challenging_team(ClientSession *session, int index, CastleError *error) {
-    const Team *team = participating_team(session, error, "Join the match to use castle questions.");
-    if (!team) return NULL;
-    const Castle *castle = &g_game_state.castles[index];
+/* Called under state_mutex after the caller has verified participation. */
+static bool can_challenge_castle(const Team *team, const Castle *castle, CastleError *error) {
     if (castle->owner_team_id == team->team_id) {
-        *error = (CastleError){STATUS_FORBIDDEN, "OWN_CASTLE", "You cannot answer your own castle's question."};
+        *error = (CastleError){MEMBER4_STATUS_CASTLE_PERMISSION, "OWN_CASTLE", "You cannot answer your own castle's question."};
     } else if (castle->def_layer_count > 0) {
-        *error = (CastleError){STATUS_CONFLICT, "CASTLE_DEFENDED", "Destroy the remaining walls to open the question."};
-    } else if (castle_revision[index] == 0 || castle->active_question_id < 0 ||
+        *error = (CastleError){MEMBER4_STATUS_WALL_STATE, "CASTLE_DEFENDED", "Destroy the remaining walls to open the question."};
+    } else if (castle->revision == 0 || castle->active_question_id < 0 ||
                castle->active_question_id >= question_count) {
-        *error = (CastleError){STATUS_ERROR, "CASTLE_UNAVAILABLE", "The castle question is not available."};
+        *error = (CastleError){MEMBER4_STATUS_CASTLE_UNAVAILABLE, "CASTLE_UNAVAILABLE", "The castle question is not available."};
     } else {
-        return team;
+        return true;
     }
-    return NULL;
+    return false;
 }
 
 void handle_castle_question(ClientSession *session, cJSON *data) {
@@ -546,10 +540,12 @@ void handle_castle_question(ClientSession *session, cJSON *data) {
     /* Keep the eligibility check and copied question in one critical section
      * so a concurrent equip or attack cannot mix two opening states. */
     pthread_mutex_lock(&g_game_state.state_mutex);
-    const Castle *castle = &g_game_state.castles[index];
-    if (challenging_team(session, index, &error)) {
+    Lobby *lobby;
+    const Team *team = participating_team(session, &lobby, &error, "Join the match to use castle questions.");
+    const Castle *castle = team ? &lobby->castles[index] : NULL;
+    if (team && can_challenge_castle(team, castle, &error)) {
         reply = cJSON_CreateObject();
-        if (!write_question(reply, index + 1, castle_revision[index], &question_bank[castle->active_question_id])) {
+        if (!write_question(reply, index + 1, castle->revision, &question_bank[castle->active_question_id])) {
             error = (CastleError){STATUS_ERROR, "INTERNAL_ERROR", "Could not build the castle question."};
         }
     }
@@ -567,7 +563,7 @@ void handle_castle_question(ClientSession *session, cJSON *data) {
 
 /* A well-formed ID from another castle is stale, so validate its syntax
  * independently of the target. Stop before the decimal value can overflow. */
-static bool valid_question_id(const char *id) {
+static bool read_question_id(const char *id, int *castle_id, uint64_t *revision) {
     if (!id || strncmp(id, "castle:", 7) != 0 || id[7] < '1' || id[7] > '0' + CASTLE_COUNT ||
         id[8] != ':' || id[9] < '1' || id[9] > '9') return false;
     uint64_t sequence = 0;
@@ -576,14 +572,15 @@ static bool valid_question_id(const char *id) {
         sequence = sequence * 10 + (uint64_t)(*digit - '0');
         if (sequence > MEMBER4_MAX_REVISION) return false;
     }
+    *castle_id = id[7] - '0';
+    *revision = sequence;
     return true;
 }
 
 /* Caller holds state_mutex. Stage both snapshots before the economy helper
  * changes the owner and its gold deadline. Each transport owns its own JSON. */
-static bool capture_castle(int index, int team_id, cJSON *reply, cJSON *event) {
+static bool capture_castle(Lobby *lobby, Castle *castle, int team_id, cJSON *reply, cJSON *event) {
     if (!event || last_revision == MEMBER4_MAX_REVISION || question_count < 2) return false;
-    Castle *castle = &g_game_state.castles[index];
     Castle captured = *castle;
     captured.owner_team_id = team_id;
     captured.active_question_id = (castle->active_question_id + 1) % question_count;
@@ -592,9 +589,11 @@ static bool capture_castle(int index, int team_id, cJSON *reply, cJSON *event) {
         !cJSON_AddNumberToObject(event, "previous_owner_team_id", castle->owner_team_id) ||
         !write_snapshot(cJSON_AddObjectToObject(event, "castle"), &captured, revision)) return false;
 
-    economy_on_castle_owner(index + 1, team_id);
+    economy_on_castle_owner(lobby->lobby_id, castle->castle_id, team_id);
     castle->active_question_id = captured.active_question_id;
-    last_revision = castle_revision[index] = revision;
+    castle->captured_revision = castle->revision;
+    castle->capturing_team_id = team_id;
+    last_revision = castle->revision = revision;
     return true;
 }
 
@@ -603,7 +602,9 @@ void handle_castle_answer(ClientSession *session, cJSON *data) {
     const char *field = read_question_target(data, &index);
     const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(data, "question_id"));
     const cJSON *answer = cJSON_GetObjectItemCaseSensitive(data, "answer");
-    if (!field && !valid_question_id(id)) field = "question_id";
+    int question_castle;
+    uint64_t question_revision;
+    if (!field && !read_question_id(id, &question_castle, &question_revision)) field = "question_id";
     if (!field && !integer_in_range(answer, 0, MEMBER4_CHOICE_COUNT - 1)) field = "answer";
     if (field) {
         castle_error(session, STATUS_BAD_REQUEST, "Invalid castle answer request.", "INVALID_FIELD", field);
@@ -618,24 +619,28 @@ void handle_castle_answer(ClientSession *session, cJSON *data) {
      * and the ticker. The first accepted correct answer invalidates this ID
      * before any other contender can grade it. */
     pthread_mutex_lock(&g_game_state.state_mutex);
-    const Team *team = challenging_team(session, index, &error);
-    if (team) {
-        char expected[MEMBER4_QUESTION_ID_CAPACITY];
-        member4_question_id(expected, index + 1, castle_revision[index]);
-        if (strcmp(id, expected) != 0) {
-            error = (CastleError){STATUS_CONFLICT, "STALE_QUESTION", "The castle question changed. Open the current question."};
+    Lobby *lobby;
+    const Team *team = participating_team(session, &lobby, &error, "Join the match to use castle questions.");
+    Castle *castle = team ? &lobby->castles[index] : NULL;
+    bool same_castle = question_castle == index + 1;
+    if (team && same_castle && question_revision == castle->captured_revision && team->team_id != castle->capturing_team_id) {
+        error = (CastleError){MEMBER4_STATUS_ALREADY_CAPTURED, MEMBER4_REASON_CASTLE_ALREADY_CAPTURED,
+                              "Another team already captured the castle this round. Open the new question."};
+    } else if (team && can_challenge_castle(team, castle, &error)) {
+        if (!same_castle || question_revision != castle->revision) {
+            error = (CastleError){MEMBER4_STATUS_STALE, "STALE_QUESTION", "The castle question changed. Open the current question."};
         } else {
-            const Castle *castle = &g_game_state.castles[index];
             correct = answer->valueint == question_bank[castle->active_question_id].answer;
             reply = cJSON_CreateObject();
             if (correct) event = cJSON_CreateObject();
             if (!reply || !cJSON_AddBoolToObject(reply, "correct", correct) ||
                 !cJSON_AddBoolToObject(reply, "captured", correct) ||
-                (correct && !capture_castle(index, team->team_id, reply, event))) {
+                (correct && !capture_castle(lobby, castle, team->team_id, reply, event))) {
                 error = (CastleError){STATUS_ERROR, "INTERNAL_ERROR", "Could not process the castle answer."};
             }
         }
     }
+    int lobby_id = lobby ? lobby->lobby_id : -1;
     pthread_mutex_unlock(&g_game_state.state_mutex);
 
     if (error.status) {
@@ -645,7 +650,7 @@ void handle_castle_answer(ClientSession *session, cJSON *data) {
         return;
     }
     send_response(session, STATUS_OK, correct ? "Castle captured." : "Incorrect answer. Try again.", reply);
-    if (event) broadcast_all(EVENT_CASTLE_OCCUPIED, event);
+    if (event) broadcast_to_lobby(lobby_id, EVENT_CASTLE_OCCUPIED, event);
 }
 
 /* Legacy symbol retained for callers compiled against the shared header.

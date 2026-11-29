@@ -7,7 +7,7 @@ ifeq ($(origin CC),default)
 endif
 CFLAGS ?= -g -Wall -Wextra
 CJSON := common/cJSON.c
-COMBAT_SRC := server/member4/combat.c
+COMBAT_SRC := server/member4/combat.c server/game_state.c
 TEST_SRCS := tests/member4/test_combat.c $(COMBAT_SRC) $(CJSON)
 TEST_DIR := bin/member4
 TEST_BIN := $(TEST_DIR)/test_combat
@@ -45,15 +45,28 @@ else
   endif
   RAYLIB_LIBS ?= -lraylib
   SQLITE_LIBS ?= -lsqlite3
+  # Use the local Linux SQLite package when it was unpacked for a WSL build.
+  SQLITE_LOCAL := bin/member4/deps/sqlite/usr
+  SQLITE_LOCAL_LIB := $(SQLITE_LOCAL)/lib/x86_64-linux-gnu/libsqlite3.a
+  ifeq ($(shell uname -sm),Linux x86_64)
+    ifeq ($(words $(wildcard $(SQLITE_LOCAL)/include/sqlite3.h $(SQLITE_LOCAL_LIB))),2)
+      SQLITE_CPPFLAGS ?= -I$(SQLITE_LOCAL)/include
+      ifeq ($(origin SQLITE_LIBS),file)
+        SQLITE_LIBS := $(SQLITE_LOCAL_LIB) -ldl
+      endif
+    endif
+  endif
 endif
 
-.PHONY: test_combat test_combat_economy radar_demo castle_radar server_member4
+.PHONY: test_combat test_combat_economy test_radar_sync test_live_game radar_demo castle_radar server_member4 game_member4
+game_member4: server_member4 castle_radar
+
 test_combat: | $(TEST_DIR)
 	$(CC) $(CPPFLAGS) $(TEST_CPPFLAGS) $(CFLAGS) -pthread $(LDFLAGS) -o $(TEST_BIN) $(TEST_SRCS) $(LDLIBS) -lm
 	./$(TEST_BIN)
 
 ifeq ($(OS),Windows_NT)
-test_combat_economy radar_demo castle_radar server_member4:
+test_combat_economy test_radar_sync test_live_game radar_demo castle_radar server_member4:
 	$(error Build this POSIX target in WSL, Linux, or macOS)
 else
 test_combat_economy: | $(TEST_DIR)
@@ -66,9 +79,15 @@ radar_demo: | $(TEST_DIR)
 castle_radar: | $(TEST_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(RAYLIB_CFLAGS) -pthread $(LDFLAGS) -o $(TEST_DIR)/castle_radar $(RADAR_SRCS) $(RAYLIB_LIBS) $(LDLIBS) -lm
 
+test_radar_sync: radar_demo castle_radar
+	python3 tests/member4/test_radar_sync.py
+
+test_live_game: game_member4
+	CC="$(CC)" python3 -B tests/member4/test_live_game.py
+
 server_member4: | $(TEST_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread -Dmain=member4_base_server_main -c server/main.c -o $(TEST_DIR)/base_server.o
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread $(LDFLAGS) -o $(TEST_DIR)/server_member4 $(TEST_DIR)/base_server.o $(GAME_SRCS) $(SQLITE_LIBS) $(LDLIBS) -lm
+	$(CC) $(CPPFLAGS) $(SQLITE_CPPFLAGS) $(CFLAGS) -pthread $(LDFLAGS) -o $(TEST_DIR)/server_member4 $(TEST_DIR)/base_server.o $(GAME_SRCS) $(SQLITE_LIBS) $(LDLIBS) -lm
 endif
 
 $(TEST_DIR):

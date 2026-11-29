@@ -11,23 +11,31 @@
 
 /* This binary owns the shared state in place of server/main.c. Fixture setup
  * mirrors the inputs TV3 supplies immediately before combat preparation. */
+enum { FIXTURE_LOBBY_ID = 7 };
+static Lobby fixture_lobby = {.lobby_id = FIXTURE_LOBBY_ID};
+static Team fixture_teams[2];
+
 GameState g_game_state = {
+    .lobbies = &fixture_lobby, .lobby_count = 1, .teams = fixture_teams,
     .state_mutex = PTHREAD_MUTEX_INITIALIZER,
 };
 
 static ClientSession players[2];
 static _Thread_local int response_status;
+static _Thread_local const char *response_message;
 static _Thread_local cJSON *response_data;
 static _Thread_local cJSON *event_data;
 static _Thread_local const char *event_name;
 static _Thread_local ClientSession *concurrent_session;
 static int owner_changes;
+static int trace_enabled;
 
 static void require(int condition, const char *message) {
     if (!condition) {
         fprintf(stderr, "Combat test failed: %s\n", message);
         exit(EXIT_FAILURE);
     }
+    if (trace_enabled) printf("[CHECK] %s\n", message);
 }
 
 /* Match the transport helper's ownership of data. The incoming request still
@@ -44,10 +52,18 @@ void send_response(ClientSession *session, int status, const char *msg, cJSON *d
     }
     require(response_status == 0, "each castle request must receive one response");
     response_status = status;
+    response_message = msg;
     response_data = data;
+    if (trace_enabled) {
+        char *payload = cJSON_PrintUnformatted(data);
+        printf("[OUT] response team=%d status=%d msg=%s data=%s\n",
+               session->team_id, status, msg, payload ? payload : "null");
+        free(payload);
+    }
 }
 
-void broadcast_all(const char *event, cJSON *payload) {
+void broadcast_to_lobby(int lobby_id, const char *event, cJSON *payload) {
+    require(lobby_id == FIXTURE_LOBBY_ID, "castle events stay in the caller's lobby");
     require(strcmp(event, MEMBER4_EVENT_CASTLE_UPDATED) == 0 || strcmp(event, EVENT_CASTLE_OCCUPIED) == 0,
             "expected castle update or occupation event");
     require(cJSON_IsObject(payload) && !event_data, "one payload per successful update");
@@ -59,17 +75,23 @@ void broadcast_all(const char *event, cJSON *payload) {
     }
     event_data = payload;
     event_name = event;
+    if (trace_enabled) {
+        char *json = cJSON_PrintUnformatted(payload);
+        printf("[OUT] event=%s payload=%s\n", event, json ? json : "null");
+        free(json);
+    }
 }
 
 /* The isolated target replaces this dependency. The economy integration
  * target links the original hook and checks its gold scheduling separately. */
-void economy_on_castle_owner(int castle_id, int new_owner) {
+void economy_on_castle_owner(int lobby_id, int castle_id, int new_owner) {
+    require(lobby_id == FIXTURE_LOBBY_ID, "capture must update gold in the caller's lobby");
     if (!concurrent_session) {
         int result = pthread_mutex_trylock(&g_game_state.state_mutex);
         if (!result) pthread_mutex_unlock(&g_game_state.state_mutex);
         require(result != 0, "capture must call the economy hook while holding state_mutex");
     }
-    Castle *castle = &g_game_state.castles[castle_id - 1];
+    Castle *castle = &fixture_lobby.castles[castle_id - 1];
     castle->owner_team_id = new_owner;
     castle->gold_owner_id = new_owner;
     castle->next_gold_at = time(NULL) + TICK_INTERVAL_SEC;
@@ -87,6 +109,7 @@ static void start_fixture_match(void) {
 
         /* Use non-index team IDs and keep the session username in the roster,
          * so tests can exercise the same membership checks as real requests. */
+        team->lobby_id = FIXTURE_LOBBY_ID;
         team->team_id = 10 + i;
         snprintf(team->team_name, sizeof(team->team_name), "Test Team %d", i + 1);
         snprintf(player->username, sizeof(player->username), "test_player_%d", i + 1);
@@ -95,16 +118,17 @@ static void start_fixture_match(void) {
         team->leader_idx = 0;
         team->stock[ITEM_FENCE] = 1;
         team->stock[ITEM_BALLISTA] = 1;
+        player->lobby_id = FIXTURE_LOBBY_ID;
         player->team_id = team->team_id;
         player->role = ROLE_LEADER;
         player->socket_fd = -1;
     }
 
     /* TV3 calls this with state_mutex held before publishing the running match. */
-    combat_prepare_castles();
-    g_game_state.start_time = time(NULL);
-    g_game_state.end_time = g_game_state.start_time + GAME_DURATION_SEC;
-    g_game_state.is_running = 1;
+    combat_prepare_castles(fixture_lobby.castles);
+    fixture_lobby.start_time = time(NULL);
+    fixture_lobby.end_time = fixture_lobby.start_time + GAME_DURATION_SEC;
+    fixture_lobby.is_running = 1;
     for (int i = 0; i < g_game_state.team_count; ++i) {
         players[i].state = STATE_IN_GAME;
     }
@@ -112,6 +136,7 @@ static void start_fixture_match(void) {
 }
 
 static const cJSON *call_radar(const char *json, int expected_status) {
+    if (trace_enabled) printf("[IN] GET_CASTLE_INFO data=%s\n", json);
     response_status = 0;
     cJSON_Delete(response_data);
     response_data = NULL;
@@ -144,9 +169,11 @@ static void test_items(void) {
         require(item && strcmp(item->name, expected[i].name) == 0 &&
                 item->defense == expected[i].defense && item->attack == expected[i].attack,
                 "item metadata must match the shared stock slot");
+        if (trace_enabled) printf("[OUT] %s DEF=%d ATK=%d\n", item->name, item->defense, item->attack);
     }
     require(member4_combat_item((ItemId)-1) == NULL && member4_combat_item(ITEM_COUNT) == NULL,
             "out-of-range item IDs must be refused");
+    if (trace_enabled) printf("[OUT] item IDs -1 and %d returned NULL\n", ITEM_COUNT);
 }
 
 static void reject_bank(const char *path, const char *text) {
@@ -158,6 +185,7 @@ static void reject_bank(const char *path, const char *text) {
     bool accepted = member4_load_questions(path);
     require(remove(path) == 0, "could not remove the isolated question fixture");
     require(!accepted, "invalid bank must be rejected");
+    if (trace_enabled) printf("[OUT] bank accepted=%d input=%s\n", accepted, text);
 }
 
 static void test_bank(const char *binary_path) {
@@ -166,6 +194,7 @@ static void test_bank(const char *binary_path) {
     require(size > 0 && (size_t)size < sizeof(path), "bank test path too long");
     require(!member4_load_questions("tests/member4/nonexistent-castle-bank.json"),
             "missing bank must fail preflight");
+    if (trace_enabled) puts("[OUT] missing bank accepted=0");
     reject_bank(path, "{\"castles\":[");
     reject_bank(path, "{\"castles\":[{\"prompt\":\"1 + 2?\",\"choices\":[\"3\",\"4\",\"5\",\"6\"],\"answer\":0}]}");
     reject_bank(path, "{\"castles\":["
@@ -175,6 +204,7 @@ static void test_bank(const char *binary_path) {
                       "{\"prompt\":\"1 + 2?\",\"choices\":[\"3\",\"4\",\"5\",\"6\"],\"answer\":0},"
                       "{\"prompt\":\"2 + 2?\",\"choices\":[\"3\",\"4\",\"5\",\"6\"],\"answer\":1.5}]}");
     require(member4_load_questions(MEMBER4_QUESTION_FILE), "real math question bank must validate");
+    if (trace_enabled) puts("[OUT] real question bank accepted=1");
     reject_bank(path, "{\"castles\":["
                       "{\"prompt\":\"1 + 2?\",\"choices\":[\"3\",\"4\",\"5\",\"6\"],\"answer\":0},"
                       "{\"prompt\":\"1 + 2?\",\"choices\":[\"3\",\"4\",\"5\",\"6\"],\"answer\":0}]}");
@@ -206,7 +236,7 @@ static void test_neutral_and_reset(void) {
      * private answer indices, stock, or the internal gold schedule. */
     for (int i = 0; i < CASTLE_COUNT; ++i) {
         const cJSON *snapshot = cJSON_GetArrayItem(castles, i);
-        const Castle *state = &g_game_state.castles[i];
+        const Castle *state = &fixture_lobby.castles[i];
         require(cJSON_IsObject(snapshot) && cJSON_GetArraySize(snapshot) == 8, "public snapshot schema");
         require(number_field(snapshot, "castle_id") == i + 1, "castle IDs must start at one");
         require(number_field(snapshot, "owner_team_id") == -1, "castles must start neutral");
@@ -224,14 +254,14 @@ static void test_neutral_and_reset(void) {
     }
 
     pthread_mutex_lock(&g_game_state.state_mutex);
-    g_game_state.castles[1].owner_team_id = players[0].team_id;
-    g_game_state.castles[1].gold_owner_id = players[0].team_id;
-    g_game_state.castles[1].next_gold_at = time(NULL) + TICK_INTERVAL_SEC;
-    g_game_state.castles[1].def_layer_count = 2;
-    g_game_state.castles[1].def_layers[0] = (DefLayer){"stone_wall", 3000};
-    g_game_state.castles[1].def_layers[1] = (DefLayer){"fence", 200};
-    g_game_state.castles[1].def_total = 3200;
-    time_t gold_due = g_game_state.castles[1].next_gold_at;
+    fixture_lobby.castles[1].owner_team_id = players[0].team_id;
+    fixture_lobby.castles[1].gold_owner_id = players[0].team_id;
+    fixture_lobby.castles[1].next_gold_at = time(NULL) + TICK_INTERVAL_SEC;
+    fixture_lobby.castles[1].def_layer_count = 2;
+    fixture_lobby.castles[1].def_layers[0] = (DefLayer){"stone_wall", 3000};
+    fixture_lobby.castles[1].def_layers[1] = (DefLayer){"fence", 200};
+    fixture_lobby.castles[1].def_total = 3200;
+    time_t gold_due = fixture_lobby.castles[1].next_gold_at;
     pthread_mutex_unlock(&g_game_state.state_mutex);
 
     castles = castles_from(call_radar("{\"castle_id\":2}", STATUS_OK), 1);
@@ -248,7 +278,7 @@ static void test_neutral_and_reset(void) {
     require(number_field(cJSON_GetArrayItem(layers, 0), "def") == 200, "outer defense value");
     require_text(cJSON_GetArrayItem(layers, 1), "item", "stone_wall");
     require(number_field(cJSON_GetArrayItem(layers, 1), "def") == 3000, "inner defense value");
-    require(g_game_state.castles[1].next_gold_at == gold_due &&
+    require(fixture_lobby.castles[1].next_gold_at == gold_due &&
             g_game_state.teams[0].stock[ITEM_FENCE] == 1, "radar must not mutate rewards or stock");
 
     start_fixture_match();
@@ -257,9 +287,9 @@ static void test_neutral_and_reset(void) {
         require(number_field(cJSON_GetArrayItem(castles, i), "revision") > revisions[i],
                 "new match revisions must be newer than the previous match");
     }
-    require(g_game_state.castles[1].owner_team_id == -1 &&
-            g_game_state.castles[1].def_layers[0].item_name[0] == '\0' &&
-            g_game_state.castles[1].next_gold_at == 0, "reset must clear previous walls, owner and gold");
+    require(fixture_lobby.castles[1].owner_team_id == -1 &&
+            fixture_lobby.castles[1].def_layers[0].item_name[0] == '\0' &&
+            fixture_lobby.castles[1].next_gold_at == 0, "reset must clear previous walls, owner and gold");
 }
 
 static void test_invalid_radar_requests(void) {
@@ -273,12 +303,12 @@ static void test_invalid_radar_requests(void) {
     }
 
     /* Fixture mutations are serial. The real handler still acquires its lock. */
-    g_game_state.is_running = 0;
+    fixture_lobby.is_running = 0;
     expect_reason("{}", STATUS_BAD_REQUEST, "MATCH_NOT_RUNNING", NULL);
-    g_game_state.is_running = 1;
-    g_game_state.end_time = time(NULL);
+    fixture_lobby.is_running = 1;
+    fixture_lobby.end_time = time(NULL);
     expect_reason("{}", STATUS_BAD_REQUEST, "MATCH_ENDED", NULL);
-    g_game_state.end_time += GAME_DURATION_SEC;
+    fixture_lobby.end_time += GAME_DURATION_SEC;
     players[0].state = STATE_IN_TEAM;
     expect_reason("{}", STATUS_FORBIDDEN, "PLAYER_NOT_IN_GAME", NULL);
     players[0].state = STATE_IN_GAME;
@@ -298,6 +328,7 @@ static double current_revision(int id) {
 }
 
 static void invoke_mutation(const char *json, bool attack) {
+    if (trace_enabled) printf("[IN] %s data=%s\n", attack ? "ATTACK_CASTLE" : "EQUIP_DEFENSE", json);
     response_status = 0;
     cJSON_Delete(response_data);
     cJSON_Delete(event_data);
@@ -349,11 +380,11 @@ static double require_equip_success(const char *item, int layers, int def, int t
 
 static void test_equip_defense(void) {
     start_fixture_match();
-    Castle *castle = &g_game_state.castles[0];
+    Castle *castle = &fixture_lobby.castles[0];
     Team *team = &g_game_state.teams[0];
     double revision = current_revision(1);
     equip_wall(1, "fence", revision);
-    require_mutation_error(STATUS_FORBIDDEN, "NOT_CASTLE_OWNER");
+    require_mutation_error(MEMBER4_STATUS_CASTLE_PERMISSION, "NOT_CASTLE_OWNER");
     castle->owner_team_id = team->team_id;
     castle->gold_owner_id = team->team_id;
     castle->next_gold_at = time(NULL) + TICK_INTERVAL_SEC;
@@ -382,11 +413,11 @@ static void test_equip_defense(void) {
     equip_wall(1, "fence", revision);
     require_mutation_error(STATUS_FORBIDDEN, "NOT_TEAM_MEMBER");
     players[0].team_id = team->team_id;
-    time_t original_end = g_game_state.end_time;
-    g_game_state.end_time = time(NULL);
+    time_t original_end = fixture_lobby.end_time;
+    fixture_lobby.end_time = time(NULL);
     equip_wall(1, "fence", revision);
     require_mutation_error(STATUS_BAD_REQUEST, "MATCH_ENDED");
-    g_game_state.end_time = original_end;
+    fixture_lobby.end_time = original_end;
     require(castle->def_layer_count == 0 && castle->def_total == 0 &&
             team->stock[ITEM_FENCE] == 1 && current_revision(1) == revision,
             "validation errors must leave the open castle and stock intact");
@@ -395,9 +426,9 @@ static void test_equip_defense(void) {
     double equipped = require_equip_success("fence", 1, 200, 200, 0);
     require(equipped > revision, "an equip must advance revision");
     equip_wall(1, "fence", revision);
-    require_mutation_error(STATUS_CONFLICT, "STALE_CASTLE");
+    require_mutation_error(MEMBER4_STATUS_STALE, "STALE_CASTLE");
     equip_wall(1, "fence", equipped);
-    require_mutation_error(STATUS_CONFLICT, "OUT_OF_STOCK");
+    require_mutation_error(MEMBER4_STATUS_OUT_OF_STOCK, "OUT_OF_STOCK");
 
     team->stock[ITEM_STONE_WALL] = MAX_DEF_LAYERS - 1;
     for (int count = 2; count <= MAX_DEF_LAYERS; ++count) {
@@ -406,7 +437,7 @@ static void test_equip_defense(void) {
                                          MAX_DEF_LAYERS - count);
     }
     equip_wall(1, "stone_wall", equipped);
-    require_mutation_error(STATUS_CONFLICT, "DEFENSE_LIMIT");
+    require_mutation_error(MEMBER4_STATUS_DEFENSE_LIMIT, "DEFENSE_LIMIT");
     require(team->stock[ITEM_FENCE] == 0 && team->stock[ITEM_STONE_WALL] == 0 &&
             castle->def_layer_count == MAX_DEF_LAYERS && castle->def_layers[0].def_value == 200 &&
             castle->def_total == 200 + 7 * 3000 && current_revision(1) == equipped &&
@@ -453,7 +484,7 @@ static void defend_for_attack(Castle *castle) {
 
 static void test_attack_castle(void) {
     start_fixture_match();
-    Castle *castle = &g_game_state.castles[0];
+    Castle *castle = &fixture_lobby.castles[0];
     Team *team = &g_game_state.teams[0];
     defend_for_attack(castle);
     double revision = current_revision(1);
@@ -482,20 +513,20 @@ static void test_attack_castle(void) {
     players[0].team_id = team->team_id;
     castle->owner_team_id = team->team_id;
     mutate_castle(1, "ballista", revision + 1, true);
-    require_mutation_error(STATUS_FORBIDDEN, "OWN_CASTLE");
+    require_mutation_error(MEMBER4_STATUS_CASTLE_PERMISSION, "OWN_CASTLE");
     castle->owner_team_id = original.owner_team_id;
-    time_t end = g_game_state.end_time;
-    g_game_state.end_time = time(NULL);
+    time_t end = fixture_lobby.end_time;
+    fixture_lobby.end_time = time(NULL);
     mutate_castle(1, "ballista", revision, true);
     require_mutation_error(STATUS_BAD_REQUEST, "MATCH_ENDED");
-    g_game_state.end_time = end;
+    fixture_lobby.end_time = end;
 
     mutate_castle(1, "cannon", revision + 1, true);
-    require_mutation_error(STATUS_CONFLICT, "STALE_CASTLE");
+    require_mutation_error(MEMBER4_STATUS_STALE, "STALE_CASTLE");
     mutate_castle(1, "cannon", revision, true);
-    require_mutation_error(STATUS_CONFLICT, "OUT_OF_STOCK");
+    require_mutation_error(MEMBER4_STATUS_OUT_OF_STOCK, "OUT_OF_STOCK");
     mutate_castle(1, "ballista", revision, true);
-    require_mutation_error(STATUS_CONFLICT, "INSUFFICIENT_ATK");
+    require_mutation_error(MEMBER4_STATUS_INSUFFICIENT_ATK, "INSUFFICIENT_ATK");
     require(number_field(response_data, "castle_id") == 1 &&
             number_field(response_data, "attack") == 1000 &&
             number_field(response_data, "outer_layer_def") == 3000, "weak attack must explain both values");
@@ -509,14 +540,14 @@ static void test_attack_castle(void) {
     double breached = require_attack_success("catapult", "stone_wall", 3000, 1, 1000, 0);
     require(breached > revision, "equal ATK must destroy exactly the outer wall and advance revision");
     mutate_castle(1, "ballista", revision, true);
-    require_mutation_error(STATUS_CONFLICT, "STALE_CASTLE");
+    require_mutation_error(MEMBER4_STATUS_STALE, "STALE_CASTLE");
     require(team->stock[ITEM_BALLISTA] == 1 && castle->def_layer_count == 1 &&
             current_revision(1) == breached, "stale attack must not spend the next weapon");
     mutate_castle(1, "ballista", breached, true);
     double opened = require_attack_success("ballista", "wood_wall", 1000, 0, 0, 0);
     require(opened > breached, "removing the last wall must advance revision");
     mutate_castle(1, "catapult", opened, true);
-    require_mutation_error(STATUS_CONFLICT, "NO_DEFENSE");
+    require_mutation_error(MEMBER4_STATUS_WALL_STATE, "NO_DEFENSE");
     require(team->stock[ITEM_CATAPULT] == 0 && team->stock[ITEM_BALLISTA] == 0 &&
             castle->def_layer_count == 0 && castle->def_total == 0 && current_revision(1) == opened &&
             castle->owner_team_id == original.owner_team_id && castle->gold_owner_id == original.gold_owner_id &&
@@ -538,7 +569,7 @@ static void *try_last_wall(void *arg) {
     handle_equip_defense(attempt->session, attempt->request);
     attempt->status = response_status;
     if (response_status == STATUS_OK) require_equip_success("fence", 1, 200, 200, 0);
-    else require_mutation_error(STATUS_CONFLICT, "OUT_OF_STOCK");
+    else require_mutation_error(MEMBER4_STATUS_OUT_OF_STOCK, "OUT_OF_STOCK");
     cJSON_Delete(response_data);
     cJSON_Delete(event_data);
     return NULL;
@@ -567,7 +598,7 @@ static void test_competing_equip(void) {
      * slot, so a stock check outside the lock would allow a double spend. */
     pthread_mutex_lock(&g_game_state.state_mutex);
     for (int i = 0; i < 2; ++i) {
-        g_game_state.castles[i].owner_team_id = players[0].team_id;
+        fixture_lobby.castles[i].owner_team_id = players[0].team_id;
         require(pthread_create(&threads[i], NULL, try_last_wall, &attempts[i]) == 0, "start concurrent equip");
     }
     pthread_mutex_unlock(&g_game_state.state_mutex);
@@ -579,7 +610,7 @@ static void test_competing_equip(void) {
             g_game_state.teams[0].stock[ITEM_FENCE] == 0, "only one handler can spend the last wall");
     for (int i = 0; i < 2; ++i) {
         bool won = attempts[i].status == STATUS_OK;
-        require(g_game_state.castles[i].def_layer_count == (int)won &&
+        require(fixture_lobby.castles[i].def_layer_count == (int)won &&
                 (current_revision(i + 1) > attempts[i].revision) == won,
                 "only the winning castle gets a new wall and revision");
     }
@@ -591,7 +622,7 @@ static void *try_same_revision(void *arg) {
     handle_attack_castle(attempt->session, attempt->request);
     attempt->status = response_status;
     if (response_status == STATUS_OK) require_attack_success("cannon", "stone_wall", 3000, 1, 1000, 1);
-    else require_mutation_error(STATUS_CONFLICT, "STALE_CASTLE");
+    else require_mutation_error(MEMBER4_STATUS_STALE, "STALE_CASTLE");
     cJSON_Delete(response_data);
     cJSON_Delete(event_data);
     return NULL;
@@ -599,7 +630,7 @@ static void *try_same_revision(void *arg) {
 
 static void test_competing_attack(void) {
     start_fixture_match();
-    Castle *castle = &g_game_state.castles[0];
+    Castle *castle = &fixture_lobby.castles[0];
     Team *team = &g_game_state.teams[0];
     defend_for_attack(castle);
     players[1].team_id = team->team_id;
@@ -633,6 +664,7 @@ static void test_competing_attack(void) {
 }
 
 static const cJSON *call_question(const char *json, int status, const char *reason, const char *field) {
+    if (trace_enabled) printf("[IN] GET_QUESTION data=%s\n", json);
     response_status = 0;
     cJSON_Delete(response_data);
     cJSON_Delete(event_data);
@@ -659,6 +691,11 @@ static cJSON *answer_request(int castle_id, const char *id, int answer) {
 /* The caller owns the request. The captured response remains available for
  * assertions until the next handler invocation on this thread. */
 static void submit_answer(cJSON *request) {
+    if (trace_enabled) {
+        char *json = cJSON_PrintUnformatted(request);
+        printf("[IN] SUBMIT_ANSWER data=%s\n", json ? json : "null");
+        free(json);
+    }
     response_status = 0;
     cJSON_Delete(response_data);
     cJSON_Delete(event_data);
@@ -696,7 +733,7 @@ static cJSON *fetch_question(int castle_id, double revision) {
 static void test_question_openings(void) {
     const char *one = "{\"scope\":\"castle\",\"castle_id\":1}";
     start_fixture_match();
-    Castle *castle = &g_game_state.castles[0];
+    Castle *castle = &fixture_lobby.castles[0];
     int bank_index = castle->active_question_id;
     double original_revision = current_revision(1);
     cJSON *original = fetch_question(1, original_revision);
@@ -714,33 +751,33 @@ static void test_question_openings(void) {
     players[0].team_id = g_game_state.teams[1].team_id;
     call_question(one, STATUS_FORBIDDEN, "NOT_TEAM_MEMBER", NULL);
     players[0].team_id = g_game_state.teams[0].team_id;
-    time_t end = g_game_state.end_time;
-    g_game_state.end_time = time(NULL);
+    time_t end = fixture_lobby.end_time;
+    fixture_lobby.end_time = time(NULL);
     call_question(one, STATUS_BAD_REQUEST, "MATCH_ENDED", NULL);
-    g_game_state.end_time = end;
+    fixture_lobby.end_time = end;
     castle->active_question_id = -1;
-    call_question(one, STATUS_ERROR, "CASTLE_UNAVAILABLE", NULL);
+    call_question(one, MEMBER4_STATUS_CASTLE_UNAVAILABLE, "CASTLE_UNAVAILABLE", NULL);
     castle->active_question_id = bank_index;
 
     /* Switch perspectives between the legitimate owner equipping and a
      * challenger fetching or attacking, without replacing either roster. */
     Team *owner = &g_game_state.teams[0];
     castle->owner_team_id = owner->team_id;
-    call_question(one, STATUS_FORBIDDEN, "OWN_CASTLE", NULL);
+    call_question(one, MEMBER4_STATUS_CASTLE_PERMISSION, "OWN_CASTLE", NULL);
     equip_wall(1, "fence", original_revision);
     double first_wall = require_equip_success("fence", 1, 200, 200, 0);
     owner->stock[ITEM_WOOD_WALL] = 1;
     equip_wall(1, "wood_wall", first_wall);
     double defended = require_equip_success("wood_wall", 2, 1000, 1200, 0);
-    call_question(one, STATUS_FORBIDDEN, "OWN_CASTLE", NULL);
+    call_question(one, MEMBER4_STATUS_CASTLE_PERMISSION, "OWN_CASTLE", NULL);
     ClientSession owner_session = players[0];
     players[0] = players[1];
     g_game_state.teams[1].stock[ITEM_BALLISTA] = 2;
-    call_question(one, STATUS_CONFLICT, "CASTLE_DEFENDED", NULL);
+    call_question(one, MEMBER4_STATUS_WALL_STATE, "CASTLE_DEFENDED", NULL);
     mutate_castle(1, "ballista", defended, true);
     require(response_status == STATUS_OK, "challenger must remove the outer wall");
     double remaining = current_revision(1);
-    call_question(one, STATUS_CONFLICT, "CASTLE_DEFENDED", NULL);
+    call_question(one, MEMBER4_STATUS_WALL_STATE, "CASTLE_DEFENDED", NULL);
     mutate_castle(1, "ballista", remaining, true);
     require(response_status == STATUS_OK, "challenger must remove the final wall");
     double opened = current_revision(1);
@@ -756,14 +793,14 @@ static void test_question_openings(void) {
     require(castle->owner_team_id == owner->team_id && castle->active_question_id == bank_index &&
             current_revision(1) == opened, "reading an opening must leave the castle state intact");
     require_answer_error(1, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(original, "question_id")),
-                         0, STATUS_CONFLICT, "STALE_QUESTION");
+                         0, MEMBER4_STATUS_STALE, "STALE_QUESTION");
     players[0] = owner_session;
     start_fixture_match();
     double new_match = current_revision(1);
     cJSON_Delete(fetch_question(1, new_match));
     require(new_match > opened, "the new match must never reuse an opening ID");
     require_answer_error(1, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(reopened, "question_id")),
-                         0, STATUS_CONFLICT, "STALE_QUESTION");
+                         0, MEMBER4_STATUS_STALE, "STALE_QUESTION");
     cJSON_Delete(original);
     cJSON_Delete(reopened);
 }
@@ -793,7 +830,7 @@ static void load_fresh_answer_bank(void) {
 
 static void test_castle_answer(void) {
     load_fresh_answer_bank();
-    Castle *castle = &g_game_state.castles[0];
+    Castle *castle = &fixture_lobby.castles[0];
     Team *team = &g_game_state.teams[0];
     int original_question = castle->active_question_id;
     castle->owner_team_id = g_game_state.teams[1].team_id;
@@ -812,11 +849,11 @@ static void test_castle_answer(void) {
     }
     require_answer_error(1, id, 4, STATUS_BAD_REQUEST, "INVALID_FIELD");
     require_text(response_data, "field", "answer");
-    require_answer_error(1, "castle:2:9007199254740991", 2, STATUS_CONFLICT, "STALE_QUESTION");
-    time_t end = g_game_state.end_time;
-    g_game_state.end_time = time(NULL);
+    require_answer_error(1, "castle:2:9007199254740991", 2, MEMBER4_STATUS_STALE, "STALE_QUESTION");
+    time_t end = fixture_lobby.end_time;
+    fixture_lobby.end_time = time(NULL);
     require_answer_error(1, id, 2, STATUS_BAD_REQUEST, "MATCH_ENDED");
-    g_game_state.end_time = end;
+    fixture_lobby.end_time = end;
 
     int prior_changes = owner_changes;
     submit_answer(answer_request(1, id, 0));
@@ -834,15 +871,27 @@ static void test_castle_answer(void) {
     require(captured > revision && owner_changes == prior_changes + 1 &&
             castle->active_question_id != original_question && castle->owner_team_id == team->team_id &&
             castle->gold_owner_id == team->team_id && castle->next_gold_at > due, "capture commits owner and question once");
-    require_answer_error(1, id, 2, STATUS_FORBIDDEN, "OWN_CASTLE");
+    require_answer_error(1, id, 2, MEMBER4_STATUS_CASTLE_PERMISSION, "OWN_CASTLE");
     ClientSession winner = players[0];
     players[0] = players[1];
-    require_answer_error(1, id, 2, STATUS_CONFLICT, "STALE_QUESTION");
+    require_answer_error(1, id, 2, MEMBER4_STATUS_ALREADY_CAPTURED, MEMBER4_REASON_CASTLE_ALREADY_CAPTURED);
+    require(strcmp(response_message, "Another team already captured the castle this round. Open the new question.") == 0,
+            "the losing team should see why the displayed round ended");
+    require_answer_error(2, id, 2, MEMBER4_STATUS_STALE, "STALE_QUESTION");
     cJSON *next = fetch_question(1, captured);
     require(!cJSON_Compare(cJSON_GetObjectItemCaseSensitive(question, "prompt"),
                            cJSON_GetObjectItemCaseSensitive(next, "prompt"), true),
             "opposing team can immediately read a different question");
     players[0] = winner;
+    equip_wall(1, "fence", captured);
+    require_equip_success("fence", 1, 200, 200, 0);
+    players[0] = players[1];
+    require_answer_error(1, id, 2, MEMBER4_STATUS_ALREADY_CAPTURED, MEMBER4_REASON_CASTLE_ALREADY_CAPTURED);
+    const char *new_id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(next, "question_id"));
+    require_answer_error(1, new_id, 0, MEMBER4_STATUS_WALL_STATE, "CASTLE_DEFENDED");
+    players[0] = winner;
+    start_fixture_match();
+    require_answer_error(1, id, 2, MEMBER4_STATUS_STALE, "STALE_QUESTION");
     cJSON_Delete(question);
     cJSON_Delete(next);
 }
@@ -861,11 +910,15 @@ static void *try_occupation(void *arg) {
     if (attempt->equip) {
         handle_equip_defense(attempt->session, attempt->request);
         if (response_status == STATUS_OK) require_equip_success("fence", 1, 200, 200, 0);
-        else require_mutation_error(STATUS_FORBIDDEN, "NOT_CASTLE_OWNER");
+        else require_mutation_error(MEMBER4_STATUS_CASTLE_PERMISSION, "NOT_CASTLE_OWNER");
     } else {
         handle_castle_answer(attempt->session, attempt->request);
         if (response_status == STATUS_OK) require_capture(1, attempt->session->team_id, attempt->previous_owner);
-        else require_mutation_error(STATUS_CONFLICT, attempt->previous_owner < 0 ? "STALE_QUESTION" : "CASTLE_DEFENDED");
+        else if (attempt->previous_owner < 0) {
+            require_mutation_error(MEMBER4_STATUS_ALREADY_CAPTURED, MEMBER4_REASON_CASTLE_ALREADY_CAPTURED);
+        } else {
+            require_mutation_error(MEMBER4_STATUS_WALL_STATE, "CASTLE_DEFENDED");
+        }
     }
     attempt->status = response_status;
     cJSON_Delete(response_data);
@@ -875,7 +928,7 @@ static void *try_occupation(void *arg) {
 
 static void test_competing_occupation(bool equip) {
     load_fresh_answer_bank();
-    Castle *castle = &g_game_state.castles[0];
+    Castle *castle = &fixture_lobby.castles[0];
     int owner = equip ? players[0].team_id : -1;
     castle->owner_team_id = owner;
     double revision = current_revision(1);
@@ -909,22 +962,57 @@ static void test_competing_occupation(bool equip) {
             owner_changes == prior_changes + !wall_won, "the castle and economy must reflect the same winner");
 }
 
+static void test_lobby_isolation(void) {
+    start_fixture_match();
+    double first_revision = current_revision(1);
+    int other_lobby_id = FIXTURE_LOBBY_ID + 1;
+
+    pthread_mutex_lock(&g_game_state.state_mutex);
+    Lobby lobbies[] = {fixture_lobby, {.lobby_id = other_lobby_id,
+                                      .is_running = 1, .end_time = fixture_lobby.end_time}};
+    g_game_state.lobbies = lobbies;
+    g_game_state.lobby_count = 2;
+    combat_prepare_castles(lobbies[1].castles);
+    pthread_mutex_unlock(&g_game_state.state_mutex);
+
+    require(current_revision(1) == first_revision, "starting a second lobby must preserve the first radar revision");
+    players[0].lobby_id = other_lobby_id;
+    expect_reason("{}", STATUS_FORBIDDEN, "NOT_TEAM_MEMBER", NULL);
+    fixture_teams[0].lobby_id = other_lobby_id;
+    require(current_revision(1) == (double)lobbies[1].castles[0].revision,
+            "radar must report the caller's lobby even when both have the same castle ID");
+
+    players[0].lobby_id = FIXTURE_LOBBY_ID;
+    fixture_teams[0].lobby_id = FIXTURE_LOBBY_ID;
+    g_game_state.lobbies = &fixture_lobby;
+    g_game_state.lobby_count = 1;
+}
+
+#define RUN_CASE(label, action) do { \
+    if (trace_enabled) puts("[CASE] " label); \
+    action; \
+    if (trace_enabled) puts("[PASS] " label); \
+} while (0)
+
 int main(int argc, char **argv) {
     (void)argc;
+    trace_enabled = getenv("TV4_TRACE") != NULL;
+    if (trace_enabled) setvbuf(stdout, NULL, _IOLBF, 0);
     start_fixture_match();
-    expect_reason("{}", STATUS_ERROR, "CASTLE_UNAVAILABLE", NULL);
-    test_items();
-    test_bank(argv[0]);
-    test_neutral_and_reset();
-    test_invalid_radar_requests();
-    test_equip_defense();
-    test_competing_equip();
-    test_attack_castle();
-    test_competing_attack();
-    test_question_openings();
-    test_castle_answer();
-    test_competing_occupation(false);
-    test_competing_occupation(true);
+    RUN_CASE("Castle data unavailable", expect_reason("{}", MEMBER4_STATUS_CASTLE_UNAVAILABLE, "CASTLE_UNAVAILABLE", NULL));
+    RUN_CASE("Wall defense and weapon attack values", test_items());
+    RUN_CASE("Missing, invalid and duplicate question bank entries", test_bank(argv[0]));
+    RUN_CASE("Neutral castles and new match reset", test_neutral_and_reset());
+    RUN_CASE("Invalid castle IDs, permissions and match deadline", test_invalid_radar_requests());
+    RUN_CASE("Equip: ownership, revision, stock, and eighth/ninth wall", test_equip_defense());
+    RUN_CASE("Two equip requests for the last item", test_competing_equip());
+    RUN_CASE("Attack: ownership, revision, stock, ATK thresholds and last wall", test_attack_castle());
+    RUN_CASE("Two attacks using the same revision", test_competing_attack());
+    RUN_CASE("Quiz opens, closes and changes opening ID", test_question_openings());
+    RUN_CASE("Quiz answer validation, stale ID, wrong answer and already captured", test_castle_answer());
+    RUN_CASE("Two teams submit the correct answer in one opening", test_competing_occupation(false));
+    RUN_CASE("Equip first wall races a correct answer", test_competing_occupation(true));
+    RUN_CASE("Separate lobbies reuse castle IDs without sharing state", test_lobby_isolation());
 
     cJSON_Delete(response_data);
     cJSON_Delete(event_data);

@@ -67,7 +67,7 @@ void router_dispatch(ClientSession *session, cJSON *request) {
     if (!cmd_item || !cJSON_IsString(cmd_item)) {
         log_event(LOG_WARNING, session->client_ip, session->username,
                   "Yeu cau bi tu choi: Thieu hoac sai dinh dang truong 'cmd'");
-        send_response(session, STATUS_BAD_REQUEST, "Yeu cau phai chua truong 'cmd' hop le", NULL);
+        send_response(session, STATUS_BAD_REQUEST, "The request must contain a valid 'cmd' field", NULL);
         return;
     }
 
@@ -86,7 +86,7 @@ void router_dispatch(ClientSession *session, cJSON *request) {
     if (!matched_route) {
         log_event(LOG_WARNING, session->client_ip, session->username,
                   "Lenh khong hop le hoac chua duoc ho tro: %s", cmd_str);
-        send_response(session, STATUS_BAD_REQUEST, "Lenh khong hop le hoac khong ton tai", NULL);
+        send_response(session, STATUS_BAD_REQUEST, "Invalid or unknown command", NULL);
         return;
     }
 
@@ -98,7 +98,7 @@ void router_dispatch(ClientSession *session, cJSON *request) {
             log_event(LOG_WARNING, session->client_ip, session->username,
                       "Tu choi thuc thi: Lenh '%s' yeu cau phai dang nhap truoc", cmd_str);
             send_response(session, STATUS_UNAUTHORIZED,
-                          "Ban phai dang nhap truoc khi thuc hien hanh dong nay", NULL);
+                          "You must log in before performing this action", NULL);
             return;
         }
 
@@ -113,7 +113,7 @@ void router_dispatch(ClientSession *session, cJSON *request) {
             strcmp(tok_item->valuestring, session->token) != 0) {
             log_event(LOG_WARNING, session->client_ip, session->username,
                       "Tu choi thuc thi: Token thieu, khong hop le hoac khong thuoc session");
-            send_response(session, STATUS_UNAUTHORIZED, "Token xac thuc khong hop le", NULL);
+            send_response(session, STATUS_UNAUTHORIZED, "Invalid authentication token", NULL);
             return;
         }
     }
@@ -124,7 +124,7 @@ void router_dispatch(ClientSession *session, cJSON *request) {
             log_event(LOG_WARNING, session->client_ip, session->username,
                       "Tu choi thuc thi: Lenh '%s' yeu cau quyen Leader", cmd_str);
             send_response(session, STATUS_FORBIDDEN,
-                          "Chi Doi truong (Leader) moi co quyen thuc hien hanh dong nay", NULL);
+                          "Only the team leader can perform this action", NULL);
             return;
         }
     }
@@ -139,7 +139,7 @@ void router_dispatch(ClientSession *session, cJSON *request) {
             log_event(LOG_WARNING, session->client_ip, session->username,
                       "Tu choi thuc thi: Lenh '%s' chi duoc goi khi tran dau dang dien ra", cmd_str);
             send_response(session, STATUS_BAD_REQUEST,
-                          "Tran dau chua bat dau hoac da ket thuc", NULL);
+                          "The match has not started or has already ended", NULL);
             return;
         }
     }
@@ -148,7 +148,7 @@ void router_dispatch(ClientSession *session, cJSON *request) {
     if (matched_route->handler == NULL) {
         log_event(LOG_INFO, session->client_ip, session->username,
                   "Lenh '%s' chua duoc implement boi module thanh vien", cmd_str);
-        send_response(session, STATUS_ERROR, "Chuc nang nay dang trong qua trinh phat trien", NULL);
+        send_response(session, STATUS_ERROR, "This feature is still in development", NULL);
         return;
     }
 
@@ -158,7 +158,7 @@ void router_dispatch(ClientSession *session, cJSON *request) {
     // Payload chỉ được nhận trong object "data"; không hỗ trợ trường ở root.
     cJSON *data_payload = cJSON_GetObjectItem(request, "data");
     if (!data_payload || !cJSON_IsObject(data_payload)) {
-        send_response(session, STATUS_BAD_REQUEST, "Truong 'data' phai la object", NULL);
+        send_response(session, STATUS_BAD_REQUEST, "The 'data' field must be an object", NULL);
         return;
     }
     matched_route->handler(session, data_payload);

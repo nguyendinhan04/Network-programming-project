@@ -7,6 +7,7 @@
 #ifndef GAME_STATE_H
 #define GAME_STATE_H
 
+#include <stdint.h>
 #include <time.h>
 #include <pthread.h>
 #include "../common/protocol.h"
@@ -64,6 +65,9 @@ typedef struct {
     int      def_layer_count;
     int      active_question_id; /* TV4: current castle question, -1 if unset */
     int      gold_owner_id;      /* owner the gold schedule belongs to, -1 if none */
+    uint64_t revision;           /* TV4: current public state revision */
+    uint64_t captured_revision;  /* last question revision that led to a capture */
+    int      capturing_team_id;
     time_t   next_gold_at;       /* 0 = no gold scheduled; else first/next credit */
 } Castle;
 

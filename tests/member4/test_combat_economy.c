@@ -9,7 +9,14 @@
 #include "../../server/modules/economy.h"
 #include "../../server/net_helpers.h"
 
-GameState g_game_state = {.state_mutex = PTHREAD_MUTEX_INITIALIZER};
+enum { FIXTURE_LOBBY_ID = 7 };
+static Lobby fixture_lobby = {.lobby_id = FIXTURE_LOBBY_ID};
+static Team fixture_teams[2];
+
+GameState g_game_state = {
+    .lobbies = &fixture_lobby, .lobby_count = 1, .teams = fixture_teams,
+    .state_mutex = PTHREAD_MUTEX_INITIALIZER,
+};
 
 static ClientSession players[2];
 static ClientSession *recipient;
@@ -17,6 +24,7 @@ static int response_status;
 static cJSON *response_data;
 static cJSON *event_data;
 static const char *event_name;
+static int trace_enabled;
 static pthread_mutex_t event_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t event_ready = PTHREAD_COND_INITIALIZER;
 
@@ -31,23 +39,39 @@ void send_response(ClientSession *session, int status, const char *msg, cJSON *d
     require(session == recipient && msg && !response_status, "one response to the correct session");
     response_status = status;
     response_data = data;
+    if (trace_enabled) {
+        char *json = cJSON_PrintUnformatted(data);
+        printf("[OUT] response team=%d status=%d msg=%s data=%s\n",
+               session->team_id, status, msg, json ? json : "null");
+        free(json);
+    }
 }
 
-void broadcast_all(const char *event, cJSON *payload) {
+static void record_event(const char *event, cJSON *payload) {
     /* The real ticker calls this on its worker thread. Keep the transport
      * capture independent of the game lock and synchronize with the waiter. */
     require(pthread_mutex_lock(&event_mutex) == 0, "lock event capture");
     require(!event_data && payload, "one broadcast between assertions");
     event_data = payload;
     event_name = event;
+    if (trace_enabled) {
+        char *json = cJSON_PrintUnformatted(payload);
+        printf("[OUT] event=%s payload=%s\n", event, json ? json : "null");
+        free(json);
+    }
     pthread_cond_signal(&event_ready);
     pthread_mutex_unlock(&event_mutex);
+}
+
+void broadcast_to_lobby(int lobby_id, const char *event, cJSON *payload) {
+    require(lobby_id == FIXTURE_LOBBY_ID, "castle and economy events stay in the fixture lobby");
+    record_event(event, payload);
 }
 
 void broadcast_to_team(int team_id, const char *event, cJSON *payload) {
     require(recipient && team_id == recipient->team_id && strcmp(event, EVENT_MINE_UPDATE) == 0,
             "mine result must stay within its team");
-    broadcast_all(event, payload);
+    record_event(event, payload);
 }
 
 static void clear_transport(void) {
@@ -78,6 +102,7 @@ static void prepare(void) {
     g_game_state.team_count = 2;
     for (int i = 0; i < 2; ++i) {
         Team *team = &g_game_state.teams[i];
+        team->lobby_id = FIXTURE_LOBBY_ID;
         team->team_id = 41 + i;
         snprintf(team->team_name, sizeof(team->team_name), "Fixture Team %d", i + 1);
         snprintf(players[i].username, sizeof(players[i].username), "fixture_player%d", i + 1);
@@ -88,17 +113,18 @@ static void prepare(void) {
         for (int j = 0; j < MINE_COUNT; ++j) {
             team->mines[j] = (TeamMine){.site_id = j + 1, .miner_idx = -1};
         }
+        players[i].lobby_id = FIXTURE_LOBBY_ID;
         players[i].team_id = team->team_id;
         players[i].state = STATE_IN_GAME;
     }
-    combat_prepare_castles();
-    g_game_state.start_time = time(NULL);
-    g_game_state.end_time = g_game_state.start_time + GAME_DURATION_SEC;
-    g_game_state.is_running = 1;
+    combat_prepare_castles(fixture_lobby.castles);
+    fixture_lobby.start_time = time(NULL);
+    fixture_lobby.end_time = fixture_lobby.start_time + GAME_DURATION_SEC;
+    fixture_lobby.is_running = 1;
     /* Seed an old owner whose payment is due. A new owner must receive
      * a fresh deadline even when claiming just before that payment. */
-    economy_on_castle_owner(1, players[0].team_id);
-    g_game_state.castles[0].next_gold_at = g_game_state.start_time - 1;
+    economy_on_castle_owner(FIXTURE_LOBBY_ID, 1, players[0].team_id);
+    fixture_lobby.castles[0].next_gold_at = fixture_lobby.start_time - 1;
     pthread_mutex_unlock(&g_game_state.state_mutex);
 }
 
@@ -107,7 +133,7 @@ static double number(const cJSON *object, const char *field) {
 }
 
 static void test_gold_transfer(void) {
-    Castle *castle = &g_game_state.castles[0];
+    Castle *castle = &fixture_lobby.castles[0];
     Team *old = &g_game_state.teams[0];
     Team *winner = &g_game_state.teams[1];
     const cJSON *question = call(handle_get_question, 1, "{\"scope\":\"castle\",\"castle_id\":1}", STATUS_OK);
@@ -184,9 +210,15 @@ static void test_mine_scope(void) {
 }
 
 int main(void) {
+    trace_enabled = getenv("TV4_TRACE") != NULL;
+    if (trace_enabled) setvbuf(stdout, NULL, _IOLBF, 0);
     prepare();
+    if (trace_enabled) puts("[CASE] Economy integration: capture, gold transfer, stock and unchanged wall deadlines");
     test_gold_transfer();
+    if (trace_enabled) puts("[PASS] Gold transfer, stock and wall deadlines");
+    if (trace_enabled) puts("[CASE] Economy integration: mine scope remains independent");
     test_mine_scope();
+    if (trace_enabled) puts("[PASS] Mine question and production");
     clear_transport();
     pthread_cond_destroy(&event_ready);
     pthread_mutex_destroy(&event_mutex);

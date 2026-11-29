@@ -1,9 +1,12 @@
 #include <limits.h>
+#include <errno.h>
+#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 
 #include "../../common/member4_radar.h"
 #include "../../server/game_state.h"
@@ -12,6 +15,7 @@
 
 #define RADAR_WIDTH 1000
 #define RADAR_HEIGHT 665
+#define REPLY_TIMEOUT_SEC 5
 
 typedef struct {
     uint64_t revision; /* Zero until the first validated snapshot. */
@@ -35,8 +39,18 @@ typedef struct {
     RadarQuestion question;
     bool connected;
     bool waiting;
+    bool castles_ready;
+    bool stock_ready;
+    bool stock_dirty;
+    bool refresh_needed;
+    bool match_running;
+    bool raw_request;
+    int team_id;
+    int stock[ITEM_COUNT];
+    time_t request_started;
     int requested_id; /* Zero requests all castles. */
     const char *command;
+    char raw_command[32];
     const char *requested_item; /* Points to a static wall or weapon choice. */
     uint64_t requested_revision;
     char status[160];
@@ -46,26 +60,48 @@ static pthread_mutex_t radar_mutex = PTHREAD_MUTEX_INITIALIZER;
 static RadarState radar = {.status = "Connecting to the server..."};
 static int demo_team_id = MEMBER4_RADAR_DEMO_TEAM_ID;
 static const char *demo_token = MEMBER4_RADAR_DEMO_TOKEN;
+static const char *radar_host = "127.0.0.1";
+static bool live_mode;
+static bool allow_window;
+/* The UI thread owns the socket lifecycle. It joins the previous reader before
+ * opening a new socket, so callbacks never cross connection boundaries. */
+static int radar_fd = -1;
+static pthread_t receiver;
 
 static const struct {
     const char *item;
     const char *label;
+    ItemId id;
 } walls[] = {
-    {"fence", "Fence"},
-    {"wood_wall", "Wood wall"},
-    {"stone_wall", "Stone wall"},
-    {"legend_wall", "Legend wall"},
+    {"fence", "Fence", ITEM_FENCE},
+    {"wood_wall", "Wood wall", ITEM_WOOD_WALL},
+    {"stone_wall", "Stone wall", ITEM_STONE_WALL},
+    {"legend_wall", "Legend wall", ITEM_LEGEND_WALL},
 };
 
 static const struct {
     const char *item;
     const char *label;
     int attack;
+    ItemId id;
 } weapons[] = {
-    {"ballista", "Ballista", 1000},
-    {"catapult", "Catapult", 3000},
-    {"cannon", "Cannon", 8000},
+    {"ballista", "Ballista", 1000, ITEM_BALLISTA},
+    {"catapult", "Catapult", 3000, ITEM_CATAPULT},
+    {"cannon", "Cannon", 8000, ITEM_CANNON},
 };
+
+static time_t monotonic_seconds(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return now.tv_sec;
+}
+
+static RadarState radar_frame(void) {
+    pthread_mutex_lock(&radar_mutex);
+    RadarState frame = radar;
+    pthread_mutex_unlock(&radar_mutex);
+    return frame;
+}
 
 static bool read_integer(const cJSON *object, const char *field, int minimum, int *result) {
     double number = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(object, field));
@@ -131,6 +167,10 @@ static bool apply_radar_reply(const cJSON *message, int requested_id) {
     for (int i = 0; i < CASTLE_COUNT; ++i) {
         if (updates[i].revision > radar.castles[i].revision) radar.castles[i] = updates[i];
     }
+    if (radar.question.castle_id &&
+        radar.castles[radar.question.castle_id - 1].revision != radar.question.revision) {
+        radar.question = (RadarQuestion){0};
+    }
     return true;
 }
 
@@ -141,7 +181,25 @@ static bool apply_castle_update(const cJSON *object, int requested_id) {
     int id;
     if (!read_integer(object, "castle_id", 1, &id) || id > CASTLE_COUNT ||
         (requested_id && id != requested_id) || !read_castle(object, &update)) return false;
-    if (update.revision > radar.castles[id - 1].revision) radar.castles[id - 1] = update;
+    if (update.revision > radar.castles[id - 1].revision) {
+        radar.castles[id - 1] = update;
+        if (radar.question.castle_id == id) radar.question = (RadarQuestion){0};
+    }
+    return true;
+}
+
+/* Parse the whole private stock snapshot before making it available to either
+ * UI. A same-team event received during the read requires another refresh. */
+static bool apply_stock_reply(const cJSON *data) {
+    const cJSON *stock = cJSON_GetObjectItemCaseSensitive(data, "my_stock");
+    int values[ITEM_COUNT];
+    for (size_t i = 0; i < sizeof(walls) / sizeof(*walls); ++i) {
+        if (!read_integer(stock, walls[i].item, 0, &values[walls[i].id])) return false;
+    }
+    for (size_t i = 0; i < sizeof(weapons) / sizeof(*weapons); ++i) {
+        if (!read_integer(stock, weapons[i].item, 0, &values[weapons[i].id])) return false;
+    }
+    memcpy(radar.stock, values, sizeof(values));
     return true;
 }
 
@@ -189,12 +247,41 @@ static const char *apply_answer_reply(const cJSON *data) {
 
 static void on_radar_message(cJSON *message) {
     const char *event = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(message, "event"));
-    if (event && (strcmp(event, MEMBER4_EVENT_CASTLE_UPDATED) == 0 ||
-                  strcmp(event, EVENT_CASTLE_OCCUPIED) == 0)) {
+    if (event) {
         const cJSON *payload = cJSON_GetObjectItemCaseSensitive(message, "payload");
+        bool equip_or_attack = strcmp(event, MEMBER4_EVENT_CASTLE_UPDATED) == 0;
         pthread_mutex_lock(&radar_mutex);
-        apply_castle_update(cJSON_GetObjectItemCaseSensitive(payload, "castle"), 0);
+        if (equip_or_attack || strcmp(event, EVENT_CASTLE_OCCUPIED) == 0) {
+            apply_castle_update(cJSON_GetObjectItemCaseSensitive(payload, "castle"), 0);
+            int actor;
+            if (equip_or_attack && read_integer(payload, "actor_team_id", 1, &actor) && actor == radar.team_id) {
+                radar.stock_ready = false;
+                radar.stock_dirty = true;
+            }
+        } else if (live_mode && strcmp(event, EVENT_GAME_STARTED) == 0) {
+            memset(radar.castles, 0, sizeof(radar.castles));
+            radar.question = (RadarQuestion){0};
+            radar.match_running = true;
+            radar.team_id = 0;
+            radar.castles_ready = false;
+            radar.stock_ready = false;
+            radar.refresh_needed = true;
+        } else if (live_mode && strcmp(event, EVENT_MATCH_RESULT) == 0) {
+            radar.match_running = false;
+            radar.refresh_needed = false;
+            radar.stock_dirty = false;
+            radar.stock_ready = false;
+            radar.question = (RadarQuestion){0};
+            snprintf(radar.status, sizeof(radar.status), "Match ended. See MATCH_RESULT in the terminal.");
+        }
         pthread_mutex_unlock(&radar_mutex);
+        if (live_mode && !equip_or_attack && strcmp(event, EVENT_CASTLE_OCCUPIED) != 0) {
+            if (strcmp(event, EVENT_RESOURCE_TICK) != 0) {
+                char *json = cJSON_PrintUnformatted(payload);
+                printf("[EVENT %s] %s\n", event, json ? json : "");
+                free(json);
+            }
+        }
         return;
     }
 
@@ -205,18 +292,45 @@ static void on_radar_message(cJSON *message) {
 
     pthread_mutex_lock(&radar_mutex);
     if (radar.waiting) {
-        if (status == STATUS_OK && strcmp(radar.command, CMD_GET_QUESTION) == 0) {
-            const char *result = apply_question_reply(cJSON_GetObjectItemCaseSensitive(message, "data"));
+        const cJSON *data = cJSON_GetObjectItemCaseSensitive(message, "data");
+        if (radar.raw_request) {
+            const char *text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(message, "msg"));
+            /* The shared transport stores the login token before invoking us.
+             * Omit the login payload from terminal output. */
+            char *json = strcmp(radar.command, CMD_LOGIN) == 0 ? NULL : cJSON_PrintUnformatted(data);
+            printf("[REPLY %d] %s%s%s\n", status, text ? text : "", json ? " " : "", json ? json : "");
+            free(json);
+            if (status == STATUS_OK && strcmp(radar.command, CMD_BUY_ITEM) == 0) {
+                radar.stock_ready = false;
+                radar.stock_dirty = true;
+            }
+            radar.raw_request = false;
+        } else if (strcmp(radar.command, CMD_LIST_MEMBERS) == 0) {
+            if (status != STATUS_OK || !read_integer(data, "team_id", 1, &radar.team_id)) {
+                radar.refresh_needed = false;
+                snprintf(radar.status, sizeof(radar.status), "Join a team in this match to use the radar.");
+            }
+        } else if (status == STATUS_OK && strcmp(radar.command, CMD_GET_RESOURCES) == 0) {
+            bool valid = apply_stock_reply(data);
+            radar.stock_ready = valid && !radar.stock_dirty;
+            if (valid && radar.castles_ready && !radar.stock_dirty && !radar.status[0]) {
+                snprintf(radar.status, sizeof(radar.status), "Castles and team stock are up to date.");
+            } else if (!valid) {
+                snprintf(radar.status, sizeof(radar.status), "Invalid team stock. Refresh all to try again.");
+            }
+        } else if (status == STATUS_OK && strcmp(radar.command, CMD_GET_QUESTION) == 0) {
+            const char *result = apply_question_reply(data);
             snprintf(radar.status, sizeof(radar.status), "%s", result);
         } else if (status == STATUS_OK && strcmp(radar.command, CMD_SUBMIT_ANSWER) == 0) {
-            const char *result = apply_answer_reply(cJSON_GetObjectItemCaseSensitive(message, "data"));
+            const char *result = apply_answer_reply(data);
             snprintf(radar.status, sizeof(radar.status), "%s", result);
         } else if (status == STATUS_OK && radar.requested_item) {
-            const cJSON *data = cJSON_GetObjectItemCaseSensitive(message, "data");
             bool attack = strcmp(radar.command, CMD_ATTACK_CASTLE) == 0;
             const cJSON *destroyed = cJSON_GetObjectItemCaseSensitive(data, "destroyed_layer");
             char wall[sizeof(((DefLayer *)0)->item_name)];
             int defense, stock;
+            radar.stock_ready = false;
+            radar.stock_dirty = true;
             /* Only the reply to our own command supplies stock. A peer's
              * event can advance the snapshot without consuming this reply. */
             if ((!attack || (read_text(destroyed, "item", wall, sizeof(wall)) &&
@@ -235,22 +349,45 @@ static void on_radar_message(cJSON *message) {
                 snprintf(radar.status, sizeof(radar.status), "Invalid castle update response. Refresh the radar.");
             }
         } else if (status == STATUS_OK) {
-            const char *result = apply_radar_reply(message, radar.requested_id)
-                                     ? "Choose a castle to inspect its defenses."
-                                     : "The server returned an invalid castle snapshot.";
-            snprintf(radar.status, sizeof(radar.status), "%s", result);
+            bool valid = apply_radar_reply(message, radar.requested_id);
+            if (!radar.requested_id) {
+                radar.castles_ready = valid;
+                radar.stock_dirty = valid;
+            }
+            snprintf(radar.status, sizeof(radar.status), "%s",
+                     valid ? (radar.requested_id ? "Castle information is up to date." : "")
+                           : "Invalid castle snapshot. Refresh all to try again.");
         } else {
             const char *error = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(message, "msg"));
+            bool stale = status == MEMBER4_STATUS_STALE;
+            bool already_captured = status == MEMBER4_STATUS_ALREADY_CAPTURED;
+            bool wall_state_changed = status == MEMBER4_STATUS_WALL_STATE;
+            if (stale || wall_state_changed || status == MEMBER4_STATUS_OUT_OF_STOCK) {
+                radar.refresh_needed = true;
+            }
             if (strcmp(radar.command, CMD_SUBMIT_ANSWER) == 0 &&
-                (status == STATUS_CONFLICT || status == STATUS_FORBIDDEN)) {
+                (stale || already_captured || wall_state_changed ||
+                 status == MEMBER4_STATUS_CASTLE_PERMISSION || status == STATUS_FORBIDDEN)) {
                 /* A lost race may be reported before its snapshot arrives.
                  * Hide the old choices immediately on rejection. */
                 radar.question = (RadarQuestion){0};
             }
-            snprintf(radar.status, sizeof(radar.status), "Server %d: %s", status,
-                     error ? error : "Castle request failed.");
+            if (already_captured && error) {
+                snprintf(radar.status, sizeof(radar.status), "%s", error);
+            } else {
+                const cJSON *attack = cJSON_GetObjectItemCaseSensitive(data, "attack");
+                const cJSON *defense = cJSON_GetObjectItemCaseSensitive(data, "outer_layer_def");
+                if (status == MEMBER4_STATUS_INSUFFICIENT_ATK && cJSON_IsNumber(attack) && cJSON_IsNumber(defense)) {
+                    snprintf(radar.status, sizeof(radar.status), "Server %d: %s (ATK %d, outer wall DEF %d)",
+                             status, error ? error : "Weapon is too weak.", attack->valueint, defense->valueint);
+                } else {
+                    snprintf(radar.status, sizeof(radar.status), "Server %d: %s", status,
+                             error ? error : "Castle request failed.");
+                }
+            }
         }
         radar.waiting = false;
+        radar.requested_item = NULL;
     }
     pthread_mutex_unlock(&radar_mutex);
 }
@@ -258,12 +395,14 @@ static void on_radar_message(cJSON *message) {
 static void send_castle_request(const char *command, int id, const char *item, uint64_t revision, int answer) {
     bool question = strcmp(command, CMD_GET_QUESTION) == 0;
     bool submit = strcmp(command, CMD_SUBMIT_ANSWER) == 0;
+    bool stock = strcmp(command, CMD_GET_RESOURCES) == 0;
+    bool refresh = stock || strcmp(command, CMD_GET_CASTLE_INFO) == 0;
     char question_id[MEMBER4_QUESTION_ID_CAPACITY];
     if (submit) member4_question_id(question_id, id, revision);
     cJSON *request = cJSON_CreateObject();
     cJSON *data = request ? cJSON_AddObjectToObject(request, "data") : NULL;
     if (!data || !cJSON_AddStringToObject(request, "cmd", command) ||
-        !cJSON_AddStringToObject(request, "token", demo_token) ||
+        (!live_mode && !cJSON_AddStringToObject(request, "token", demo_token)) ||
         (id && !cJSON_AddNumberToObject(data, "castle_id", id)) ||
         ((question || submit) && !cJSON_AddStringToObject(data, "scope", MEMBER4_CASTLE_SCOPE)) ||
         (submit && (!cJSON_AddStringToObject(data, "question_id", question_id) ||
@@ -280,10 +419,11 @@ static void send_castle_request(const char *command, int id, const char *item, u
     /* Publish the expected reply before sending. The request remains ours;
      * the receiver copies incoming JSON fields before the callback returns. */
     pthread_mutex_lock(&radar_mutex);
-    bool send = radar.connected && !radar.waiting;
-    if (send && submit && radar.castles[id - 1].revision != revision) {
+    bool send = radar.connected && !radar.waiting &&
+                (refresh || (radar.castles_ready && radar.stock_ready && !radar.refresh_needed));
+    if (send && revision && radar.castles[id - 1].revision != revision) {
         send = false;
-        snprintf(radar.status, sizeof(radar.status), "The castle changed. Open the current question.");
+        snprintf(radar.status, sizeof(radar.status), "The castle changed. Check its current status and try again.");
     }
     if (send) {
         radar.waiting = true;
@@ -291,6 +431,13 @@ static void send_castle_request(const char *command, int id, const char *item, u
         radar.command = command;
         radar.requested_item = item;
         radar.requested_revision = revision;
+        radar.request_started = monotonic_seconds();
+        if (stock) radar.stock_dirty = false;
+        if (!stock && refresh && !id) {
+            radar.castles_ready = false;
+            radar.stock_ready = false;
+            radar.refresh_needed = false;
+        }
         if (question) radar.question = (RadarQuestion){0};
     }
     pthread_mutex_unlock(&radar_mutex);
@@ -307,10 +454,92 @@ static void *receive_radar(void *unused) {
     pthread_mutex_lock(&radar_mutex);
     radar.connected = false;
     radar.waiting = false;
+    radar.castles_ready = false;
+    radar.stock_ready = false;
     radar.question = (RadarQuestion){0};
-    snprintf(radar.status, sizeof(radar.status), "Disconnected from the server.");
+    snprintf(radar.status, sizeof(radar.status), "Disconnected. Reconnect to refresh castles and team stock.");
     pthread_mutex_unlock(&radar_mutex);
     return NULL;
+}
+
+static void close_connection(void) {
+    if (radar_fd < 0) return;
+    /* Shutdown wakes recv. Join before resetting shared transport state. */
+    shutdown(radar_fd, SHUT_RDWR);
+    pthread_join(receiver, NULL);
+    client_disconnect();
+    radar_fd = -1;
+}
+
+static void reconnect_radar(int port) {
+    close_connection();
+    radar_fd = client_connect(radar_host, port);
+    /* Revisions are monotonic within a server process. Start with an empty
+     * cache on a new connection because the server may have restarted. */
+    radar = (RadarState){.team_id = live_mode ? 0 : demo_team_id};
+    if (radar_fd < 0) {
+        snprintf(radar.status, sizeof(radar.status), "Could not connect. Try reconnecting.");
+        return;
+    }
+    radar.connected = true;
+    if (pthread_create(&receiver, NULL, receive_radar, NULL) != 0) {
+        client_disconnect();
+        radar_fd = -1;
+        radar.connected = false;
+        snprintf(radar.status, sizeof(radar.status), "Could not start the receiver. Try reconnecting.");
+        return;
+    }
+    if (live_mode) {
+        puts("Connected to the game server. Log in with send LOGIN.");
+    } else {
+        request_castle(CMD_GET_CASTLE_INFO, 0, NULL, 0);
+    }
+}
+
+/* The terminal and radar use the same socket and one outstanding response.
+ * A live request relies on the authenticated token owned by net_client. */
+static bool send_live_request(const char *command, cJSON *data, bool raw) {
+    cJSON *request = cJSON_CreateObject();
+    if (!request || !cJSON_AddStringToObject(request, "cmd", command) ||
+        !cJSON_AddItemToObject(request, "data", data)) {
+        cJSON_Delete(data);
+        cJSON_Delete(request);
+        return false;
+    }
+    pthread_mutex_lock(&radar_mutex);
+    bool send = radar.connected && !radar.waiting;
+    if (send) {
+        radar.waiting = true;
+        radar.raw_request = raw;
+        if (raw) snprintf(radar.raw_command, sizeof(radar.raw_command), "%s", command);
+        radar.command = raw ? radar.raw_command : command;
+        radar.request_started = monotonic_seconds();
+    }
+    pthread_mutex_unlock(&radar_mutex);
+    if (send) client_send_command(request);
+    cJSON_Delete(request);
+    return send;
+}
+
+static void service_connection(void) {
+    RadarState frame = radar_frame();
+    if (!frame.connected) {
+        close_connection();
+    } else if (frame.waiting && monotonic_seconds() - frame.request_started >= REPLY_TIMEOUT_SEC) {
+        /* Responses have no correlation ID. After timeout, discard the whole
+         * connection so a late reply cannot be mistaken for a new command.
+         * A mutation may already have committed, so never replay it. */
+        close_connection();
+        snprintf(radar.status, sizeof(radar.status), "Request timed out. Reconnect to check the result.");
+    } else if (!frame.waiting && live_mode && frame.match_running && frame.refresh_needed && !frame.team_id) {
+        cJSON *data = cJSON_CreateObject();
+        if (data) send_live_request(CMD_LIST_MEMBERS, data, false);
+    } else if (!frame.waiting && frame.refresh_needed) {
+        request_castle(CMD_GET_CASTLE_INFO, 0, NULL, 0);
+    } else if (!frame.waiting && frame.stock_dirty && frame.castles_ready &&
+               (!live_mode || frame.match_running)) {
+        request_castle(CMD_GET_RESOURCES, 0, NULL, 0);
+    }
 }
 
 static const char *owner_label(const RadarCastle *castle, char *fallback, size_t size) {
@@ -383,7 +612,7 @@ static void draw_detail(const RadarCastle *castle, int id, bool show_question) {
     }
 }
 
-static bool run_radar_window(void) {
+static bool run_radar_window(int port) {
     bool red = demo_team_id == MEMBER4_RADAR_DEMO_RED_TEAM_ID;
     InitWindow(RADAR_WIDTH, RADAR_HEIGHT, red ? "Castle Radar - Red Team" : "Castle Radar");
     if (!IsWindowReady()) {
@@ -396,19 +625,31 @@ static bool run_radar_window(void) {
     size_t selected_weapon = 0;
     int answer = -1;
     uint64_t answer_revision = 0;
-    request_castle(CMD_GET_CASTLE_INFO, 0, NULL, 0);
     while (!WindowShouldClose()) {
-        pthread_mutex_lock(&radar_mutex);
-        RadarState frame = radar;
-        pthread_mutex_unlock(&radar_mutex);
-        bool can_request = frame.connected && !frame.waiting;
+        service_connection();
+        RadarState frame = radar_frame();
+        bool idle = frame.connected && !frame.waiting;
+        bool can_request = idle && frame.castles_ready && frame.stock_ready && !frame.refresh_needed &&
+                           (!live_mode || frame.match_running);
+        if (!frame.connected) answer = -1;
 
         BeginDrawing();
         ClearBackground(UI_BG);
         ui_text(32, 30, 36, UI_TEXT, "Castle Radar");
-        ui_text(32, 72, 16, UI_MUTED, red ? "Playing as Red Team" : "Playing as Blue Team");
-        if (ui_button((Rectangle){814, 31, 154, 40}, "Refresh all", can_request, false)) {
-            request_castle(CMD_GET_CASTLE_INFO, 0, NULL, 0);
+        if (live_mode) {
+            ui_text(32, 72, 16, UI_MUTED, TextFormat("Live match | Team %d", frame.team_id));
+        } else {
+            ui_text(32, 72, 16, UI_MUTED, red ? "Playing as Red Team" : "Playing as Blue Team");
+        }
+        const char *refresh_label = frame.connected ? "Refresh all" : live_mode ? "Back to terminal" : "Reconnect";
+        bool can_refresh = !frame.waiting && (!live_mode || !frame.connected || frame.match_running);
+        if (ui_button((Rectangle){814, 31, 154, 40}, refresh_label, can_refresh, false)) {
+            if (frame.connected) request_castle(CMD_GET_CASTLE_INFO, 0, NULL, 0);
+            else if (!live_mode) reconnect_radar(port);
+            else {
+                CloseWindow();
+                return true;
+            }
         }
 
         for (int i = 0; i < CASTLE_COUNT; ++i) {
@@ -416,7 +657,7 @@ static bool run_radar_window(void) {
             const RadarCastle *castle = &frame.castles[i];
             ui_panel((Rectangle){(float)x, 100, 300, 126});
             if (ui_button((Rectangle){(float)x + 12, 112, 276, 39}, TextFormat("Castle %d", i + 1),
-                          can_request, selected == i + 1)) {
+                          idle && frame.castles_ready && frame.stock_ready, selected == i + 1)) {
                 selected = i + 1;
                 request_castle(CMD_GET_CASTLE_INFO, selected, NULL, 0);
             }
@@ -436,18 +677,21 @@ static bool run_radar_window(void) {
                              frame.question.revision == castle->revision;
         if (!show_question || answer_revision != castle->revision) answer = -1;
         draw_detail(castle, selected, show_question);
-        /* This standalone radar uses the fixture team's identity. The server
-         * still checks the real session roster, ownership, revision and stock. */
-        if (castle->revision && castle->owner_team_id == demo_team_id) {
+        /* Live mode reads the active team's ID from LIST_MEMBERS. The server
+         * still checks the session roster, ownership, revision and stock. */
+        if (castle->revision && castle->owner_team_id == frame.team_id) {
             ui_text(765, 381, 17, UI_MUTED, "Choose a wall");
             for (size_t i = 0; i < sizeof(walls) / sizeof(*walls); ++i) {
-                if (ui_button((Rectangle){765, 406 + 36 * (float)i, 177, 30}, walls[i].label,
+                const char *label = frame.stock_ready
+                    ? TextFormat("%s (%d)", walls[i].label, frame.stock[walls[i].id]) : walls[i].label;
+                if (ui_button((Rectangle){765, 406 + 36 * (float)i, 177, 30}, label,
                               can_request, selected_wall == i)) {
                     selected_wall = i;
                 }
             }
             if (ui_button((Rectangle){765, 557, 177, 38}, "Equip wall",
-                          can_request && castle->layer_count < MAX_DEF_LAYERS, false)) {
+                          can_request && castle->layer_count < MAX_DEF_LAYERS &&
+                          frame.stock[walls[selected_wall].id] > 0, false)) {
                 request_castle(CMD_EQUIP_DEFENSE, selected, walls[selected_wall].item, castle->revision);
             }
         } else if (castle->revision && castle->layer_count > 0) {
@@ -460,11 +704,14 @@ static bool run_radar_window(void) {
                 }
             }
             int outer_def = castle->layers[0].def_value;
+            ui_text(765, 540, 15, UI_MUTED, frame.stock_ready
+                    ? TextFormat("In stock: %d", frame.stock[weapons[selected_weapon].id]) : "Stock unavailable");
             ui_text(765, 521, 17, weapons[selected_weapon].attack < outer_def ? UI_ACCENT : UI_OK,
                     TextFormat("Outer wall DEF %d", outer_def));
             /* Allow weaker choices so the server can report the exact reason
              * for refusal without consuming a weapon. */
-            if (ui_button((Rectangle){765, 557, 177, 38}, "Attack outer wall", can_request, false)) {
+            if (ui_button((Rectangle){765, 557, 177, 38}, "Attack outer wall",
+                          can_request && frame.stock[weapons[selected_weapon].id] > 0, false)) {
                 request_castle(CMD_ATTACK_CASTLE, selected, weapons[selected_weapon].item, castle->revision);
             }
         } else if (show_question) {
@@ -484,6 +731,8 @@ static bool run_radar_window(void) {
             waiting = "Requesting castle question...";
         } else if (frame.waiting && strcmp(frame.command, CMD_SUBMIT_ANSWER) == 0) {
             waiting = "Submitting castle answer...";
+        } else if (frame.waiting && strcmp(frame.command, CMD_GET_RESOURCES) == 0) {
+            waiting = "Refreshing private team stock...";
         }
         ui_text(32, 634, 17, UI_MUTED, frame.waiting ? waiting : frame.status);
         EndDrawing();
@@ -492,11 +741,203 @@ static bool run_radar_window(void) {
     return true;
 }
 
+static void print_castle(int id, const RadarCastle *castle) {
+    char fallback[32];
+    printf("Castle %d | %s | DEF %d | revision %" PRIu64 " | %s",
+           id, owner_label(castle, fallback, sizeof(fallback)), castle->defense,
+           castle->revision, castle->question_open ? "question open" : "walls (outside first)");
+    for (int i = 0; i < castle->layer_count; ++i) {
+        printf(" | %s (%d)", castle->layers[i].item_name, castle->layers[i].def_value);
+    }
+    putchar('\n');
+}
+
+static void print_terminal_changes(const RadarState *frame, const RadarState *previous) {
+    for (int i = 0; i < CASTLE_COUNT; ++i) {
+        const RadarCastle *castle = &frame->castles[i];
+        if (castle->revision && castle->revision != previous->castles[i].revision) print_castle(i + 1, castle);
+    }
+    if (frame->stock_ready && (!previous->stock_ready ||
+        memcmp(frame->stock, previous->stock, sizeof(frame->stock)) != 0)) {
+        printf("Team stock:");
+        for (size_t i = 0; i < sizeof(walls) / sizeof(*walls); ++i) {
+            printf(" %s=%d", walls[i].item, frame->stock[walls[i].id]);
+        }
+        for (size_t i = 0; i < sizeof(weapons) / sizeof(*weapons); ++i) {
+            printf(" %s=%d", weapons[i].item, frame->stock[weapons[i].id]);
+        }
+        putchar('\n');
+    }
+    if (frame->question.castle_id &&
+        (frame->question.revision != previous->question.revision || !previous->question.castle_id)) {
+        const RadarQuestion *question = &frame->question;
+        printf("Castle %d: %s\n", question->castle_id, question->prompt);
+        for (int i = 0; i < MEMBER4_CHOICE_COUNT; ++i) printf("%c. %s\n", 'A' + i, question->choices[i]);
+    }
+    if (!frame->waiting && frame->status[0] &&
+        (previous->waiting || strcmp(frame->status, previous->status) != 0)) puts(frame->status);
+}
+
+static void terminal_help(void) {
+    if (live_mode) {
+        puts("Live commands: send <COMMAND> <JSON object>");
+        puts("  send LOGIN {\"username\":\"alice\",\"password\":\"example\"}");
+        puts("  send LIST_LOBBIES {} | send START_GAME {} | send BUY_ITEM {\"item\":\"fence\"}");
+        if (allow_window) puts("  radar opens the castle window after the match starts.");
+    }
+    puts("Commands: refresh | reconnect | castle_info [id] | question <id> | answer <id> <A-D>");
+    puts("          castle_equip <id> <wall> | castle_attack <id> <weapon> | help | quit");
+}
+
+static void run_live_command(const char *line) {
+    char command[32];
+    int data_offset = 0;
+    if (sscanf(line, "send %31[A-Z_] %n", command, &data_offset) != 1 || !data_offset) {
+        puts("Use send <COMMAND> <JSON object>.");
+        return;
+    }
+    cJSON *data = cJSON_ParseWithOpts(line + data_offset, NULL, true);
+    if (!cJSON_IsObject(data)) {
+        cJSON_Delete(data);
+        puts("Supply a JSON object for data, even if empty.");
+        return;
+    }
+    if (!send_live_request(command, data, true)) puts("Could not send the command.");
+}
+
+static bool run_terminal_command(const char *line, int port, const RadarState *frame) {
+    char command[32], id_text[16], arg[32], extra[2];
+    int count = sscanf(line, "%31s %15s %31s %1s", command, id_text, arg, extra);
+    if (count < 1) return true;
+    if (count == 1 && strcmp(command, "quit") == 0) return false;
+    if (count == 1 && strcmp(command, "help") == 0) {
+        terminal_help();
+        return true;
+    }
+    if (count == 1 && strcmp(command, "reconnect") == 0) {
+        reconnect_radar(port);
+        return true;
+    }
+    if (!frame->connected || frame->waiting) {
+        puts(frame->connected ? "Wait for the current response." : "Disconnected. Use reconnect.");
+        return true;
+    }
+    if (live_mode && strcmp(command, "send") == 0) {
+        run_live_command(line);
+        return true;
+    }
+    if (live_mode && count == 1 && strcmp(command, "radar") == 0 && allow_window) {
+        if (!frame->match_running || !frame->castles_ready || !frame->stock_ready) {
+            puts("Wait for the match and radar data before opening the window.");
+        } else if (!run_radar_window(port)) {
+            puts("The radar window could not open. Terminal commands are available.");
+        }
+        return true;
+    }
+    if (live_mode && !frame->match_running) {
+        puts("Join a team and wait for the match to start.");
+        return true;
+    }
+    if (count == 1 && (strcmp(command, "refresh") == 0 || strcmp(command, "castle_info") == 0)) {
+        request_castle(CMD_GET_CASTLE_INFO, 0, NULL, 0);
+        return true;
+    }
+    if (!frame->castles_ready || !frame->stock_ready || frame->refresh_needed) {
+        puts("Team stock or castle information is unavailable. Use refresh.");
+        return true;
+    }
+    int id = count >= 2 ? member4_parse_port(id_text) : 0;
+    if (id < 1 || id > CASTLE_COUNT) {
+        puts("Choose a castle ID from 1 to 3. Use help for commands.");
+        return true;
+    }
+    uint64_t revision = frame->castles[id - 1].revision;
+    if (count == 2 && strcmp(command, "castle_info") == 0) {
+        request_castle(CMD_GET_CASTLE_INFO, id, NULL, 0);
+        /* Also display a cached castle when the server returns the same revision. */
+        print_castle(id, &frame->castles[id - 1]);
+    } else if (count == 2 && strcmp(command, "question") == 0) {
+        request_castle(CMD_GET_QUESTION, id, NULL, revision);
+    } else if (count == 3 && strcmp(command, "answer") == 0 && strlen(arg) == 1 &&
+               arg[0] >= 'A' && arg[0] <= 'D') {
+        if (frame->question.castle_id != id || frame->question.revision != revision) {
+            puts("Open the current question before answering.");
+        } else {
+            send_castle_request(CMD_SUBMIT_ANSWER, id, NULL, revision, arg[0] - 'A');
+        }
+    } else if (count == 3 && (strcmp(command, "castle_equip") == 0 || strcmp(command, "castle_attack") == 0)) {
+        /* send_castle_request copies the JSON immediately. Keep a static item
+         * name for the asynchronous reply and reject misspelled shortcuts. */
+        const char *item = NULL;
+        bool equip = strcmp(command, "castle_equip") == 0;
+        if (equip) {
+            for (size_t i = 0; i < sizeof(walls) / sizeof(*walls); ++i) {
+                if (strcmp(arg, walls[i].item) == 0) item = walls[i].item;
+            }
+        } else {
+            for (size_t i = 0; i < sizeof(weapons) / sizeof(*weapons); ++i) {
+                if (strcmp(arg, weapons[i].item) == 0) item = weapons[i].item;
+            }
+        }
+        if (item) request_castle(equip ? CMD_EQUIP_DEFENSE : CMD_ATTACK_CASTLE, id, item, revision);
+        else puts("Unknown item. Use an item name from the team stock.");
+    } else {
+        terminal_help();
+    }
+    return true;
+}
+
+static bool run_radar_terminal(int port) {
+    /* poll keeps receiving events while the user is idle. Unbuffered stdin
+     * keeps piped commands visible to poll when they arrive together. */
+    setvbuf(stdin, NULL, _IONBF, 0);
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    if (live_mode) puts("Castle Wars - live server");
+    else printf("Castle Radar - %s Team\n", demo_team_id == MEMBER4_RADAR_DEMO_RED_TEAM_ID ? "Red" : "Blue");
+    terminal_help();
+    RadarState previous = {0};
+    struct pollfd input = {.fd = 0, .events = POLLIN};
+    for (;;) {
+        service_connection();
+        RadarState frame = radar_frame();
+        print_terminal_changes(&frame, &previous);
+        previous = frame;
+        int ready = poll(&input, 1, 100);
+        if (ready < 0 && errno != EINTR) return false;
+        if (ready <= 0) continue;
+        char line[1024];
+        if (!fgets(line, sizeof(line), stdin)) return true;
+        if (!strchr(line, '\n') && !feof(stdin)) {
+            int c;
+            do { c = getchar(); } while (c != '\n' && c != EOF);
+            puts("Command is too long.");
+        } else {
+            /* A reply may arrive while poll waits for the next command. */
+            frame = radar_frame();
+            if (!run_terminal_command(line, port, &frame)) return true;
+        }
+    }
+}
+
 int main(int argc, char **argv) {
-    int port = argc >= 2 ? member4_parse_port(argv[1]) : MEMBER4_RADAR_DEMO_PORT;
-    bool red = argc == 3 && strcmp(argv[2], "--red") == 0;
-    if (argc > 3 || !port || (argc == 3 && !red)) {
-        fprintf(stderr, "Usage: %s [port [--red]]\n", argv[0]);
+    int port = MEMBER4_RADAR_DEMO_PORT;
+    int next = 1;
+    bool red = false, terminal = false;
+    if (argc > next && strcmp(argv[next], "--live") == 0) {
+        live_mode = true;
+        port = 8888;
+        ++next;
+        if (argc > next && argv[next][0] != '-') radar_host = argv[next++];
+    }
+    if (argc > next && argv[next][0] != '-') port = member4_parse_port(argv[next++]);
+    for (; next < argc; ++next) {
+        if (strcmp(argv[next], "--red") == 0 && !red && !live_mode) red = true;
+        else if (strcmp(argv[next], "--terminal") == 0 && !terminal) terminal = true;
+        else port = 0;
+    }
+    if (!port) {
+        fprintf(stderr, "Usage: %s [port] [--red] [--terminal]\n"
+                        "       %s --live [ipv4] [port] [--terminal]\n", argv[0], argv[0]);
         return EXIT_FAILURE;
     }
     if (red) {
@@ -505,26 +946,11 @@ int main(int argc, char **argv) {
     }
 
     signal(SIGPIPE, SIG_IGN);
-    int fd = client_connect("127.0.0.1", port);
-    if (fd < 0) {
-        fprintf(stderr, "Could not connect to the castle radar server.\n");
-        return EXIT_FAILURE;
-    }
-
-    radar.connected = true;
+    allow_window = live_mode && !terminal;
+    if (live_mode) setvbuf(stdout, NULL, _IOLBF, 0);
     client_set_message_handler(on_radar_message);
-    pthread_t receiver;
-    if (pthread_create(&receiver, NULL, receive_radar, NULL) != 0) {
-        fprintf(stderr, "Could not start the radar receiver.\n");
-        client_disconnect();
-        return EXIT_FAILURE;
-    }
-
-    bool displayed = run_radar_window();
-    /* Wake the shared socket reader before joining, then let the original
-     * client close its own descriptor after the receiver has stopped. */
-    shutdown(fd, SHUT_RDWR);
-    pthread_join(receiver, NULL);
-    client_disconnect();
+    reconnect_radar(port);
+    bool displayed = terminal || live_mode ? run_radar_terminal(port) : run_radar_window(port);
+    close_connection();
     return displayed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

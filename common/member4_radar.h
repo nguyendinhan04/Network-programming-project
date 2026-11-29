@@ -5,9 +5,23 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+/* TV4-only status values on the shared TCP response envelope. The reason
+ * string identifies the specific rejection within a status group. */
+enum {
+    MEMBER4_STATUS_STALE = 460,
+    MEMBER4_STATUS_ALREADY_CAPTURED = 461,
+    MEMBER4_STATUS_WALL_STATE = 462,
+    MEMBER4_STATUS_DEFENSE_LIMIT = 463,
+    MEMBER4_STATUS_OUT_OF_STOCK = 464,
+    MEMBER4_STATUS_INSUFFICIENT_ATK = 465,
+    MEMBER4_STATUS_CASTLE_PERMISSION = 466,
+    MEMBER4_STATUS_CASTLE_UNAVAILABLE = 560
+};
+
 /* cJSON represents wire integers as doubles. Keep revisions within the exact range. */
 #define MEMBER4_MAX_REVISION UINT64_C(9007199254740991)
 #define MEMBER4_EVENT_CASTLE_UPDATED "CASTLE_UPDATED"
+#define MEMBER4_REASON_CASTLE_ALREADY_CAPTURED "CASTLE_ALREADY_CAPTURED"
 #define MEMBER4_CASTLE_SCOPE "castle"
 #define MEMBER4_QUESTION_ID_CAPACITY 32
 #define MEMBER4_PROMPT_CAPACITY 160
