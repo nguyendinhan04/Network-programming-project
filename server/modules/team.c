@@ -1473,3 +1473,8 @@ void handle_toggle_ready(ClientSession *session, cJSON *data) {
                            make_team_update(&snapshot, "READY_CHANGED"));
     }
 }
+
+void handle_toggle_ready(ClientSession *session, cJSON *data) {
+    // TV2: Implement here
+    (void)session; (void)data;
+}
