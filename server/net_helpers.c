@@ -33,8 +33,8 @@ void send_json(int socket_fd, cJSON *json) {
     free(str);
 }
 
-void send_response(ClientSession *session, int status,
-                   const char *msg, cJSON *data) {
+static void send_envelope(ClientSession *session, int status, const char *error,
+                          const char *msg, cJSON *data) {
     if (!session || session->socket_fd < 0) {
         if (data) cJSON_Delete(data);
         return;
@@ -42,13 +42,26 @@ void send_response(ClientSession *session, int status,
 
     cJSON *resp = cJSON_CreateObject();
     cJSON_AddNumberToObject(resp, "status", status);
+    if (error && error[0]) {
+        cJSON_AddStringToObject(resp, "error", error);
+    }
     cJSON_AddStringToObject(resp, "msg", msg ? msg : "");
     if (data) {
-        cJSON_AddItemToObject(resp, "data", data); // cJSON sẽ quản lý vòng đời của data
+        cJSON_AddItemToObject(resp, "data", data);
     }
 
     send_json(session->socket_fd, resp);
     cJSON_Delete(resp);
+}
+
+void send_response(ClientSession *session, int status,
+                   const char *msg, cJSON *data) {
+    send_envelope(session, status, NULL, msg, data);
+}
+
+void send_error(ClientSession *session, int status, const char *error,
+                const char *msg, cJSON *data) {
+    send_envelope(session, status, error, msg, data);
 }
 
 void send_to_user(const char *username, const char *event, cJSON *payload) {

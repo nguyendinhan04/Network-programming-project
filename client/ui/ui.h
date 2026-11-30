@@ -1,7 +1,7 @@
 // =============================================================================
 // File   : client/ui/ui.h
-// Purpose: Window loop and the three screens. Sends only LOGIN, REGISTER,
-//          and LOGOUT. Other buttons are marked in the screen files.
+// Purpose: Window loop and the three screens. The window thread sends
+//          commands. The receiver thread only updates the snapshot.
 // =============================================================================
 
 #ifndef UI_H
@@ -28,6 +28,10 @@ void ui_leave_team(void);
 void ui_disband_team(void);
 void ui_toggle_ready(int ready);
 void ui_start_game(void);
+int  ui_get_resources(void);
+void ui_get_question(int site_id, const char *resource);
+void ui_submit_answer(const char *question_id, int answer);
+void ui_buy_item(const char *item);
 
 void screen_login_on_enter(void);
 void screen_login(const ClientView *view);
