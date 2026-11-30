@@ -43,16 +43,16 @@ static int send_auth(const char *cmd, const char *username, const char *password
     return 1;
 }
 
-static void send_request(const char *cmd, cJSON *data) {
+static int send_request(const char *cmd, cJSON *data) {
     if (!client_is_connected()) {
         cJSON_Delete(data);
         view_set_toast("Not connected.", TOAST_ERROR);
-        return;
+        return 0;
     }
     if (!view_begin_command(cmd)) {
         cJSON_Delete(data);
         view_set_toast("Waiting for the server...", TOAST_INFO);
-        return;
+        return 0;
     }
 
     cJSON *request = cJSON_CreateObject();
@@ -61,13 +61,14 @@ static void send_request(const char *cmd, cJSON *data) {
         cJSON_Delete(data);
         view_end_command();
         view_set_toast("Could not build the request.", TOAST_ERROR);
-        return;
+        return 0;
     }
     cJSON_AddStringToObject(request, "cmd", cmd);
     cJSON_AddItemToObject(request, "data", data);
     client_send_command(request);
     cJSON_Delete(request);
     view_set_toast("Waiting for the server...", TOAST_INFO);
+    return 1;
 }
 
 static cJSON *new_data(void) {
@@ -185,6 +186,35 @@ void ui_start_game(void) {
     send_request(CMD_START_GAME, new_data());
 }
 
+int ui_get_resources(void) {
+    return send_request(CMD_GET_RESOURCES, new_data());
+}
+
+void ui_get_question(int site_id, const char *resource) {
+    cJSON *data = new_data();
+    if (!data) return;
+    cJSON_AddStringToObject(data, "scope", "mine");
+    cJSON_AddNumberToObject(data, "site_id", site_id);
+    cJSON_AddStringToObject(data, "resource", resource ? resource : "");
+    send_request(CMD_GET_QUESTION, data);
+}
+
+void ui_submit_answer(const char *question_id, int answer) {
+    cJSON *data = new_data();
+    if (!data) return;
+    cJSON_AddStringToObject(data, "scope", "mine");
+    cJSON_AddStringToObject(data, "question_id", question_id ? question_id : "");
+    cJSON_AddNumberToObject(data, "answer", answer);
+    send_request(CMD_SUBMIT_ANSWER, data);
+}
+
+void ui_buy_item(const char *item) {
+    cJSON *data = new_data();
+    if (!data) return;
+    cJSON_AddStringToObject(data, "item", item ? item : "");
+    send_request(CMD_BUY_ITEM, data);
+}
+
 static void draw_toast(const ClientView *view) {
     if (!view->toast[0]) return;
 
@@ -213,11 +243,14 @@ void ui_run(void) {
     SetTargetFPS(60);
 
     ScreenId shown = SCREEN_LOGIN;
+    int resources_fetched = 0;
     while (!WindowShouldClose()) {
         view_observe_link(client_is_connected());
 
         ClientView snap;
         view_copy(&snap);
+
+        if (!snap.lobby_is_running) resources_fetched = 0;
 
         if (snap.screen != shown) {
             if (snap.screen == SCREEN_LOGIN) screen_login_on_enter();
@@ -227,6 +260,14 @@ void ui_run(void) {
             }
             if (snap.screen == SCREEN_GAME) screen_game_reset();
             shown = snap.screen;
+        }
+
+        /* One GET_RESOURCES per running match. The reply has no command
+           name, so this waits until no other request is outstanding. */
+        if (shown == SCREEN_GAME && snap.lobby_is_running && snap.logged_in &&
+            snap.link_up && !snap.match_over && !resources_fetched &&
+            snap.pending[0] == '\0') {
+            if (ui_get_resources()) resources_fetched = 1;
         }
 
         BeginDrawing();

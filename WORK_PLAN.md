@@ -58,7 +58,7 @@ Phương án phân chia dựa trên 24 tiêu chí chấm điểm chính thức c
 | :---: | :--- | :---: | :--- |
 | 15 | **Bắt đầu cuộc chơi** | 1 đ | `START_GAME`: mọi đội có người đều `is_ready`. Phát `GAME_STARTED` kèm `start_time`, `end_time` (đủ 4 giờ). Không có thắng sớm. |
 | 16 | **Khởi tạo bản đồ** | 2 đ | Mỗi đội một bộ 6 bãi riêng, trống, không tranh chấp. 3 lâu đài dùng chung, trung lập, chưa có tường. Nạp 18 câu mỏ cố định, giống nhau cho mọi đội. |
-| 17 | **Khai thác tài nguyên** | 3 đ | Một người một bãi, một bãi một loại. Đúng câu thì ra gỗ 30 / đá 15 / sắt 5 mỗi 30 giây; đổi loại bằng câu của loại mới. Sai thì khóa đúng bãi 120 giây, người đó sang bãi khác. Tick cộng thêm 5 vàng mỗi lâu đài đang giữ. Đào không khóa mua, bắn hay chiếm thành. |
+| 17 | **Khai thác tài nguyên** | 3 đ | Một người được giữ nhiều bãi, mỗi bãi một người và một loại. Đúng câu thì ra gỗ 30 / đá 15 / sắt 5 mỗi 30 giây; đổi loại bằng câu của loại mới trên đúng bãi đó. Sai thì khóa đúng bãi 120 giây, các bãi khác của người đó vẫn chạy. Tick cộng thêm 5 vàng mỗi lâu đài đang giữ. Đào không khóa mua, bắn hay chiếm thành. |
 | 18 | **Mua vật phẩm phòng thủ/tấn công** | 2 đ | `BUY_ITEM`: trừ gỗ, đá, sắt theo bảng giá, cộng `stock` của đội. Thiếu tài nguyên thì không trừ một phần. Gắn tường và bắn là việc của TV4. |
 | 19 | **Lấy thông tin tài nguyên các đội chơi** | 1 đ | `GET_RESOURCES`: gỗ, đá, sắt, vàng của mọi đội. `stock` và 6 bãi chỉ trả cho đội của người hỏi. |
 | 20 | **Xác định kết quả cuộc chơi** | 1 đ | Tick thấy hết 4 giờ thì dừng trận, xếp hạng $\text{Vàng} \longrightarrow \text{Sắt} \longrightarrow \text{Đá} \longrightarrow \text{Gỗ}$, broadcast `MATCH_RESULT`. Hòa cả bốn thì đồng hạng. |

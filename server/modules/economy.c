@@ -59,24 +59,24 @@ static const struct {
     const char *c0, *c1, *c2, *c3;
     int         answer;
 } SEED[] = {
-    { 1, "wood",  "Loai nao thuong dung de dong do go?", "Reu", "Nam", "Lim", "Tao", 2 },
-    { 1, "stone", "Vat lieu nao khai thac tu nui da?", "Go", "Da hoa cuong", "La", "Nuoc", 1 },
-    { 1, "iron",  "Kim loai co ky hieu Fe la gi?", "Sat", "Vang", "Bac", "Dong", 0 },
-    { 2, "wood",  "San pham nao lam tu go?", "Sat", "Da", "Vang", "Ban ghe", 3 },
-    { 2, "stone", "Da voi co thanh phan chinh la gi?", "CaCO3", "NaCl", "H2O", "Fe", 0 },
-    { 2, "iron",  "Sat de bi gi khi gap nuoc va oxi?", "Chay", "Tan trong go", "Ri", "Bien thanh vang", 2 },
-    { 3, "wood",  "Rung san xuat nhieu loai tai nguyen nao?", "Sat", "Go", "Muoi", "Dau mo", 1 },
-    { 3, "stone", "Xi mang duoc lam chu yeu tu gi?", "Go", "Sat", "Da voi", "La cay", 2 },
-    { 3, "iron",  "Thep la hop kim cua sat va nguyen to nao?", "Cacbon", "Muoi an", "Nuoc", "Go", 0 },
-    { 4, "wood",  "Giay co the san xuat tu bot nao?", "Bot go", "Bot da", "Bot sat", "Bot vang", 0 },
-    { 4, "stone", "Cong trinh da kien co thuong dung vat lieu nao?", "Vai", "La", "Giay", "Da hop", 3 },
-    { 4, "iron",  "Quang sat thuong duoc nung trong lo nao?", "Lo nuong banh", "Lo cao", "Am nuoc", "Lo vi song", 1 },
-    { 5, "wood",  "Do noi that go pho bien la gi?", "Tu sat", "Tu da", "Tu go", "Tu nuoc", 2 },
-    { 5, "stone", "Da cuoi thuoc nhom nao?", "Da bien chat", "Go mem", "Kim loai long", "Chat khi", 0 },
-    { 5, "iron",  "Do dung nao lam tu sat?", "Bat su", "Ghe go", "Ly thuy tinh", "Dao", 3 },
-    { 6, "wood",  "Than cui duoc tao tu tai nguyen nao?", "Da", "Go", "Sat", "Muoi", 1 },
-    { 6, "stone", "San nha da thuong lat bang gi?", "Vai", "Giay", "Gach da", "La", 2 },
-    { 6, "iron",  "Dinh dong tuong thuong lam bang gi?", "Sat", "Go mem", "Nuoc da", "La kho", 0 }
+    { 1, "wood",  "Which of these is commonly used to make wooden goods?", "Moss", "Mushroom", "Ironwood", "Seaweed", 2 },
+    { 1, "stone", "Which material is quarried from rock?", "Wood", "Granite", "Leaves", "Water", 1 },
+    { 1, "iron",  "Which metal has the chemical symbol Fe?", "Iron", "Gold", "Silver", "Copper", 0 },
+    { 2, "wood",  "Which product is made of wood?", "Iron", "Stone", "Gold", "Chair", 3 },
+    { 2, "stone", "What is the main component of limestone?", "CaCO3", "NaCl", "H2O", "Fe", 0 },
+    { 2, "iron",  "What happens to iron in water and oxygen?", "It burns", "It dissolves in wood", "It rusts", "It turns into gold", 2 },
+    { 3, "wood",  "Which resource do forests produce in large amounts?", "Iron", "Wood", "Salt", "Oil", 1 },
+    { 3, "stone", "What is cement mainly made from?", "Wood", "Iron", "Limestone", "Leaves", 2 },
+    { 3, "iron",  "Steel is an alloy of iron and which element?", "Carbon", "Salt", "Water", "Wood", 0 },
+    { 4, "wood",  "Paper can be made from which pulp?", "Wood pulp", "Stone pulp", "Iron pulp", "Gold pulp", 0 },
+    { 4, "stone", "Which material is common in solid stone buildings?", "Fabric", "Leaves", "Paper", "Concrete", 3 },
+    { 4, "iron",  "In which furnace is iron ore usually smelted?", "Bakery oven", "Blast furnace", "Kettle", "Microwave", 1 },
+    { 5, "wood",  "Which piece of furniture is commonly made of wood?", "Iron cabinet", "Stone cabinet", "Wooden cabinet", "Water cabinet", 2 },
+    { 5, "stone", "Marble belongs to which group?", "Metamorphic rock", "Softwood", "Molten metal", "Gas", 0 },
+    { 5, "iron",  "Which tool is made of iron?", "Ceramic bowl", "Wooden chair", "Glass", "Knife", 3 },
+    { 6, "wood",  "Charcoal is made from which resource?", "Stone", "Wood", "Iron", "Salt", 1 },
+    { 6, "stone", "Stone floors are usually covered with what?", "Fabric", "Paper", "Stone tiles", "Leaves", 2 },
+    { 6, "iron",  "What are wall nails usually made of?", "Iron", "Softwood", "Ice", "Dried leaves", 0 }
 };
 
 static void copy_str(char *dst, size_t n, const char *src) {
@@ -155,16 +155,6 @@ static int member_index(const Team *team, const char *username) {
     if (n > MAX_MEMBERS_PER_TEAM) n = MAX_MEMBERS_PER_TEAM;
     for (int i = 0; i < n; i++) {
         if (name_eq(team->members[i], username)) return i;
-    }
-    return -1;
-}
-
-static int held_site(const Team *team, int miner_idx) {
-    if (!team || miner_idx < 0) return -1;
-    for (int i = 0; i < MINE_COUNT; i++) {
-        if (team->mines[i].has_target && team->mines[i].miner_idx == miner_idx) {
-            return i;
-        }
     }
     return -1;
 }
@@ -369,11 +359,11 @@ static int try_load_question_file(void) {
             memcpy(g_questions, tmp, sizeof(tmp));
             g_question_count = n;
             log_event(LOG_INFO, "0.0.0.0", "SYSTEM",
-                      "Nap %d cau mo tu %s", n, paths[p]);
+                      "Loaded %d mine questions from %s", n, paths[p]);
             return 1;
         }
         log_event(LOG_WARNING, "0.0.0.0", "SYSTEM",
-                  "Bo qua %s: can dung 18 cau mo (6 bai x go/da/sat)", paths[p]);
+                  "Ignored %s: need exactly 18 mine questions (6 sites x wood/stone/iron)", paths[p]);
     }
     return 0;
 }
@@ -487,7 +477,8 @@ void handle_start_game(ClientSession *session, cJSON *data) {
     (void)data;
     if (!session) return;
     if (session->lobby_id < 0) {
-        send_response(session, STATUS_FORBIDDEN, "Ban chua o trong Lobby", NULL);
+        send_error(session, STATUS_FORBIDDEN, ERR_NOT_IN_LOBBY,
+                   "You are not in a lobby.", NULL);
         return;
     }
 
@@ -497,7 +488,8 @@ void handle_start_game(ClientSession *session, cJSON *data) {
     Lobby *lobby = game_state_find_lobby(session->lobby_id);
     if (!lobby) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_CONFLICT, "Lobby khong con ton tai", NULL);
+        send_error(session, STATUS_NOT_FOUND, ERR_LOBBY_NOT_FOUND,
+                   "Lobby no longer exists.", NULL);
         return;
     }
     Team *owner_team = find_team(session->team_id);
@@ -508,20 +500,35 @@ void handle_start_game(ClientSession *session, cJSON *data) {
     if (strcmp(lobby->owner_username, session->username) != 0 ||
         !owner_is_leader) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_FORBIDDEN, "Chi chu Lobby moi duoc bat dau tran", NULL);
+        send_error(session, STATUS_FORBIDDEN, ERR_NOT_LOBBY_OWNER,
+                   "Only the lobby owner can start the match.", NULL);
         return;
     }
     if (lobby->is_running) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_CONFLICT, "Tran dau da bat dau", NULL);
+        send_error(session, STATUS_CONFLICT, ERR_MATCH_ALREADY_STARTED,
+                   "The match has already started.", NULL);
         return;
     }
     int team_count = playing_team_count(lobby->lobby_id);
-    if (team_count < 2 || !all_lobby_players_have_teams(lobby->lobby_id) ||
-        !all_playing_teams_ready(lobby->lobby_id)) {
+    int players_on_teams = all_lobby_players_have_teams(lobby->lobby_id);
+    int teams_ready = all_playing_teams_ready(lobby->lobby_id);
+    if (team_count < 2) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_CONFLICT,
-                      "Can it nhat 2 doi, moi nguoi phai thuoc team va cac team deu Ready", NULL);
+        send_error(session, STATUS_CONFLICT, ERR_NOT_ENOUGH_TEAMS,
+                   "At least two teams are required.", NULL);
+        return;
+    }
+    if (!players_on_teams) {
+        pthread_mutex_unlock(&g_game_state.state_mutex);
+        send_error(session, STATUS_CONFLICT, ERR_PLAYER_WITHOUT_TEAM,
+                   "Every player in the lobby must be on a team.", NULL);
+        return;
+    }
+    if (!teams_ready) {
+        pthread_mutex_unlock(&g_game_state.state_mutex);
+        send_error(session, STATUS_CONFLICT, ERR_TEAM_NOT_READY,
+                   "Every team must be ready.", NULL);
         return;
     }
 
@@ -546,7 +553,8 @@ void handle_start_game(ClientSession *session, cJSON *data) {
         lobby->start_time = 0;
         lobby->end_time = 0;
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_ERROR, "Khong tao duoc thong tin bat dau tran", NULL);
+        send_error(session, STATUS_ERROR, ERR_START_PAYLOAD_FAILED,
+                   "Could not build the match start payload.", NULL);
         return;
     }
     mark_sessions_in_game(lobby->lobby_id);
@@ -556,35 +564,31 @@ void handle_start_game(ClientSession *session, cJSON *data) {
     log_event(LOG_ACTION, session->client_ip, session->username,
               "START_GAME end_time=%ld", (long)(now + GAME_DURATION_SEC));
 
-    send_response(session, STATUS_OK, "Tran dau bat dau", payload);
+    send_response(session, STATUS_OK, "Match started.", payload);
     broadcast_to_lobby(lobby_id, EVENT_GAME_STARTED, event);
 }
 
 /*
  * Shared checks for taking or reading a mine question.
+ * One player may hold several sites. One site still has one miner.
  * Returns 0 and sends the error response when the action is refused.
  * Caller holds state_mutex.
  */
-static int mine_access_ok(ClientSession *session, Team *team, int my_idx,
+static int mine_access_ok(ClientSession *session, int my_idx,
                           TeamMine *mine, time_t now) {
     if (mine->unlock_at > now) {
         cJSON *d = cJSON_CreateObject();
         cJSON_AddNumberToObject(d, "site_id", mine->site_id);
         cJSON_AddNumberToObject(d, "unlock_at", (double)mine->unlock_at);
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_FORBIDDEN, "Bai dang bi khoa", d);
-        return 0;
-    }
-    int held = held_site(team, my_idx);
-    int this_idx = mine->site_id - 1;
-    if (held >= 0 && held != this_idx) {
-        pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_CONFLICT, "Ban dang khai thac bai khac", NULL);
+        send_error(session, STATUS_FORBIDDEN, ERR_MINE_LOCKED,
+                   "This site is locked.", d);
         return 0;
     }
     if (mine->has_target && mine->miner_idx >= 0 && mine->miner_idx != my_idx) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_CONFLICT, "Bai dang co dong doi khai thac", NULL);
+        send_error(session, STATUS_CONFLICT, ERR_SITE_TAKEN,
+                   "A teammate is already mining this site.", NULL);
         return 0;
     }
     return 1;
@@ -593,12 +597,14 @@ static int mine_access_ok(ClientSession *session, Team *team, int my_idx,
 void handle_get_question(ClientSession *session, cJSON *data) {
     if (!session) return;
     if (!data) {
-        send_response(session, STATUS_BAD_REQUEST, "Du lieu yeu cau khong hop le", NULL);
+        send_error(session, STATUS_BAD_REQUEST, ERR_INVALID_REQUEST,
+                   "Request data is invalid.", NULL);
         return;
     }
     cJSON *scope = cJSON_GetObjectItem(data, "scope");
     if (!cJSON_IsString(scope)) {
-        send_response(session, STATUS_BAD_REQUEST, "Thieu scope", NULL);
+        send_error(session, STATUS_BAD_REQUEST, ERR_MISSING_SCOPE,
+                   "Field scope is required.", NULL);
         return;
     }
     if (strcmp(scope->valuestring, "castle") == 0) {
@@ -606,7 +612,8 @@ void handle_get_question(ClientSession *session, cJSON *data) {
         return;
     }
     if (strcmp(scope->valuestring, "mine") != 0) {
-        send_response(session, STATUS_BAD_REQUEST, "scope khong hop le", NULL);
+        send_error(session, STATUS_BAD_REQUEST, ERR_INVALID_SCOPE,
+                   "Scope must be mine or castle.", NULL);
         return;
     }
 
@@ -615,19 +622,22 @@ void handle_get_question(ClientSession *session, cJSON *data) {
     ResourceType res;
     if (!cJSON_IsNumber(site_item) || !cJSON_IsString(res_item) ||
         !parse_resource(res_item->valuestring, &res)) {
-        send_response(session, STATUS_BAD_REQUEST, "Thieu site_id hoac resource", NULL);
+        send_error(session, STATUS_BAD_REQUEST, ERR_MISSING_SITE,
+                   "site_id and resource are required.", NULL);
         return;
     }
     int site_id = site_item->valueint;
     if (site_id < 1 || site_id > MINE_COUNT) {
-        send_response(session, STATUS_BAD_REQUEST, "site_id khong hop le", NULL);
+        send_error(session, STATUS_BAD_REQUEST, ERR_INVALID_SITE,
+                   "site_id must be from 1 to 6.", NULL);
         return;
     }
 
     ensure_questions();
     const MineQuestion *q = find_question(site_id, res);
     if (!q) {
-        send_response(session, STATUS_ERROR, "Khong co cau hoi cho bai nay", NULL);
+        send_error(session, STATUS_NOT_FOUND, ERR_QUESTION_UNAVAILABLE,
+                   "No question is available for this site.", NULL);
         return;
     }
 
@@ -635,18 +645,20 @@ void handle_get_question(ClientSession *session, cJSON *data) {
     Team *team = find_team(session->team_id);
     if (!team || team->lobby_id != session->lobby_id) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_FORBIDDEN, "Ban chua o trong doi", NULL);
+        send_error(session, STATUS_FORBIDDEN, ERR_NOT_IN_TEAM,
+                   "You are not on a team.", NULL);
         return;
     }
     int my_idx = member_index(team, session->username);
     if (my_idx < 0) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_FORBIDDEN, "Ban khong thuoc doi nay", NULL);
+        send_error(session, STATUS_FORBIDDEN, ERR_NOT_TEAM_MEMBER,
+                   "You are not a member of this team.", NULL);
         return;
     }
     TeamMine *mine = &team->mines[site_id - 1];
     time_t now = time(NULL);
-    if (!mine_access_ok(session, team, my_idx, mine, now)) return;
+    if (!mine_access_ok(session, my_idx, mine, now)) return;
 
     cJSON *payload = question_payload(q);
     pthread_mutex_unlock(&g_game_state.state_mutex);
@@ -656,12 +668,14 @@ void handle_get_question(ClientSession *session, cJSON *data) {
 void handle_submit_answer(ClientSession *session, cJSON *data) {
     if (!session) return;
     if (!data) {
-        send_response(session, STATUS_BAD_REQUEST, "Du lieu yeu cau khong hop le", NULL);
+        send_error(session, STATUS_BAD_REQUEST, ERR_INVALID_REQUEST,
+                   "Request data is invalid.", NULL);
         return;
     }
     cJSON *scope = cJSON_GetObjectItem(data, "scope");
     if (!cJSON_IsString(scope)) {
-        send_response(session, STATUS_BAD_REQUEST, "Thieu scope", NULL);
+        send_error(session, STATUS_BAD_REQUEST, ERR_MISSING_SCOPE,
+                   "Field scope is required.", NULL);
         return;
     }
     if (strcmp(scope->valuestring, "castle") == 0) {
@@ -669,33 +683,38 @@ void handle_submit_answer(ClientSession *session, cJSON *data) {
         return;
     }
     if (strcmp(scope->valuestring, "mine") != 0) {
-        send_response(session, STATUS_BAD_REQUEST, "scope khong hop le", NULL);
+        send_error(session, STATUS_BAD_REQUEST, ERR_INVALID_SCOPE,
+                   "Scope must be mine or castle.", NULL);
         return;
     }
 
     cJSON *qid_item = cJSON_GetObjectItem(data, "question_id");
     cJSON *ans_item = cJSON_GetObjectItem(data, "answer");
     if (!cJSON_IsString(qid_item) || !cJSON_IsNumber(ans_item)) {
-        send_response(session, STATUS_BAD_REQUEST, "Thieu question_id hoac answer", NULL);
+        send_error(session, STATUS_BAD_REQUEST, ERR_MISSING_ANSWER,
+                   "question_id and answer are required.", NULL);
         return;
     }
     int site_id = 0;
     ResourceType res;
     if (!parse_question_id(qid_item->valuestring, &site_id, &res) ||
         site_id < 1 || site_id > MINE_COUNT) {
-        send_response(session, STATUS_BAD_REQUEST, "question_id khong hop le", NULL);
+        send_error(session, STATUS_BAD_REQUEST, ERR_INVALID_QUESTION_ID,
+                   "question_id is invalid.", NULL);
         return;
     }
     int answer = ans_item->valueint;
     if (answer < 0 || answer > 3) {
-        send_response(session, STATUS_BAD_REQUEST, "answer phai tu 0 den 3", NULL);
+        send_error(session, STATUS_BAD_REQUEST, ERR_INVALID_ANSWER,
+                   "Answer must be an integer from 0 to 3.", NULL);
         return;
     }
 
     ensure_questions();
     const MineQuestion *q = find_question(site_id, res);
     if (!q) {
-        send_response(session, STATUS_BAD_REQUEST, "Khong co cau hoi nay", NULL);
+        send_error(session, STATUS_NOT_FOUND, ERR_QUESTION_NOT_FOUND,
+                   "That question does not exist.", NULL);
         return;
     }
 
@@ -703,18 +722,20 @@ void handle_submit_answer(ClientSession *session, cJSON *data) {
     Team *team = find_team(session->team_id);
     if (!team || team->lobby_id != session->lobby_id) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_FORBIDDEN, "Ban chua o trong doi", NULL);
+        send_error(session, STATUS_FORBIDDEN, ERR_NOT_IN_TEAM,
+                   "You are not on a team.", NULL);
         return;
     }
     int my_idx = member_index(team, session->username);
     if (my_idx < 0) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_FORBIDDEN, "Ban khong thuoc doi nay", NULL);
+        send_error(session, STATUS_FORBIDDEN, ERR_NOT_TEAM_MEMBER,
+                   "You are not a member of this team.", NULL);
         return;
     }
     TeamMine *mine = &team->mines[site_id - 1];
     time_t now = time(NULL);
-    if (!mine_access_ok(session, team, my_idx, mine, now)) return;
+    if (!mine_access_ok(session, my_idx, mine, now)) return;
 
     int correct = (answer == q->answer);
     cJSON *payload = cJSON_CreateObject();
@@ -769,24 +790,27 @@ void handle_submit_answer(ClientSession *session, cJSON *data) {
               "MINE site=%d resource=%s correct=%d",
               site_id, resource_name(res), correct);
 
-    send_response(session, STATUS_OK, correct ? "Dung" : "Sai", payload);
+    send_response(session, STATUS_OK, correct ? "Correct." : "Incorrect.", payload);
     if (event) broadcast_to_team(team_id, EVENT_MINE_UPDATE, event);
 }
 
 void handle_buy_item(ClientSession *session, cJSON *data) {
     if (!session) return;
     if (!data) {
-        send_response(session, STATUS_BAD_REQUEST, "Du lieu yeu cau khong hop le", NULL);
+        send_error(session, STATUS_BAD_REQUEST, ERR_INVALID_REQUEST,
+                   "Request data is invalid.", NULL);
         return;
     }
     cJSON *item = cJSON_GetObjectItem(data, "item");
     if (!cJSON_IsString(item)) {
-        send_response(session, STATUS_BAD_REQUEST, "Thieu item", NULL);
+        send_error(session, STATUS_BAD_REQUEST, ERR_MISSING_ITEM,
+                   "Field item is required.", NULL);
         return;
     }
     int id = item_index(item->valuestring);
     if (id < 0) {
-        send_response(session, STATUS_BAD_REQUEST, "Vat pham khong hop le", NULL);
+        send_error(session, STATUS_BAD_REQUEST, ERR_INVALID_ITEM,
+                   "Item is invalid.", NULL);
         return;
     }
     const ItemPrice *price = &ITEM_PRICES[id];
@@ -795,14 +819,16 @@ void handle_buy_item(ClientSession *session, cJSON *data) {
     Team *team = find_team(session->team_id);
     if (!team || team->lobby_id != session->lobby_id) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_FORBIDDEN, "Ban chua o trong doi", NULL);
+        send_error(session, STATUS_FORBIDDEN, ERR_NOT_IN_TEAM,
+                   "You are not on a team.", NULL);
         return;
     }
     if (team->resources.wood < price->wood ||
         team->resources.stone < price->stone ||
         team->resources.iron < price->iron) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_CONFLICT, "Khong du tai nguyen", NULL);
+        send_error(session, STATUS_CONFLICT, ERR_INSUFFICIENT_RESOURCES,
+                   "Not enough resources.", NULL);
         return;
     }
     team->resources.wood -= price->wood;
@@ -821,7 +847,7 @@ void handle_buy_item(ClientSession *session, cJSON *data) {
 
     log_event(LOG_ACTION, session->client_ip, session->username,
               "BUY_ITEM %s", price->name);
-    send_response(session, STATUS_OK, "Mua thanh cong", payload);
+    send_response(session, STATUS_OK, "Purchase complete.", payload);
 }
 
 void handle_get_resources(ClientSession *session, cJSON *data) {
@@ -832,7 +858,8 @@ void handle_get_resources(ClientSession *session, cJSON *data) {
     Team *mine_team = find_team(session->team_id);
     if (!mine_team || mine_team->lobby_id != session->lobby_id) {
         pthread_mutex_unlock(&g_game_state.state_mutex);
-        send_response(session, STATUS_FORBIDDEN, "Ban chua o trong doi", NULL);
+        send_error(session, STATUS_FORBIDDEN, ERR_NOT_IN_TEAM,
+                   "You are not on a team.", NULL);
         return;
     }
     time_t now = time(NULL);
@@ -874,7 +901,8 @@ void handle_get_resources(ClientSession *session, cJSON *data) {
     pthread_mutex_unlock(&g_game_state.state_mutex);
 
     if (!payload) {
-        send_response(session, STATUS_ERROR, "Khong tao duoc phan hoi", NULL);
+        send_error(session, STATUS_ERROR, ERR_RESPONSE_FAILED,
+                   "Could not build the response.", NULL);
         return;
     }
     send_response(session, STATUS_OK, "OK", payload);
@@ -1107,7 +1135,7 @@ void *ticker_thread_func(void *arg) {
         int event_count = 0;
         if (capacity > 0 && !events) {
             log_event(LOG_ERROR, "0.0.0.0", "SYSTEM",
-                      "Khong cap phat duoc bo nho cho ticker events");
+                      "Could not allocate memory for ticker events");
         }
         time_t now = time(NULL);
         for (int i = 0; events && i < g_game_state.lobby_count; ++i) {
