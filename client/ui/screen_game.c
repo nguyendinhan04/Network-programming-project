@@ -1,13 +1,13 @@
 // =============================================================================
 // File   : client/ui/screen_game.c
-// Purpose: Match board. Nine cells, resource bar, shop, standings.
-//          Nothing on this screen is sent. Display fields stay empty until
-//          view_on_message learns the payloads. See UI.md.
+// Purpose: Match board. Mine, shop, and resource actions are sent.
+//          Castle equip and attack stay local until TV4 defines them.
 // =============================================================================
 
 #include "ui.h"
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 enum {
     BAR_H = 64,
@@ -20,6 +20,7 @@ static int g_shop;
 static int g_ranks;
 static int g_picked;          /* 0 none, 1..6 mine, 7..9 castle */
 static int g_resource = -1;   /* -1 none, 0 wood, 1 stone, 2 iron */
+static int g_question_open;   /* 1 while the current site is showing choices */
 
 typedef struct {
     const char *id;
@@ -45,6 +46,7 @@ void screen_game_reset(void) {
     g_ranks = 0;
     g_picked = 0;
     g_resource = -1;
+    g_question_open = 0;
 }
 
 static int grid_x(void) {
@@ -67,15 +69,24 @@ static bool draw_cell(Rectangle r, bool enabled, Color bar,
     return hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 }
 
-static void res_pair(int x, int y, const char *name, int known, int value) {
+static void res_pair(int x, int y, const char *name, int known, int value,
+                     int delta_known, int delta) {
     char buf[16];
     ui_text(x, y, 14, UI_MUTED, name);
     if (!known) snprintf(buf, sizeof(buf), "--");
     else snprintf(buf, sizeof(buf), "%d", value);
     ui_text(x, y + 16, 20, UI_TEXT, buf);
+    if (known && delta_known && delta != 0) {
+        snprintf(buf, sizeof(buf), "%+d", delta);
+        ui_text(x + 40, y + 20, 14, UI_OK, buf);
+    }
 }
 
-static int cmp_resources(const TeamRow *a, const TeamRow *b) {
+static int can_send(const ClientView *view) {
+    return view->logged_in && view->link_up && view->pending[0] == '\0';
+}
+
+static int cmp_standings(const StandingRow *a, const StandingRow *b) {
     if (a->gold != b->gold) return (a->gold > b->gold) ? 1 : -1;
     if (a->iron != b->iron) return (a->iron > b->iron) ? 1 : -1;
     if (a->stone != b->stone) return (a->stone > b->stone) ? 1 : -1;
@@ -83,11 +94,11 @@ static int cmp_resources(const TeamRow *a, const TeamRow *b) {
     return 0;
 }
 
-static void sort_teams(TeamRow *rows, int n) {
+static void sort_standings(StandingRow *rows, int n) {
     for (int i = 1; i < n; i++) {
-        TeamRow key = rows[i];
+        StandingRow key = rows[i];
         int j = i - 1;
-        while (j >= 0 && cmp_resources(&rows[j], &key) < 0) {
+        while (j >= 0 && cmp_standings(&rows[j], &key) < 0) {
             rows[j + 1] = rows[j];
             j--;
         }
@@ -99,7 +110,7 @@ static void draw_shop(const ClientView *view) {
     Rectangle panel = { 200, 88, 880, 560 };
     ui_panel(panel);
     ui_text(220, 104, 24, UI_TEXT, "Shop");
-    ui_text(220, 140, 16, UI_WARN, "NOT WIRED: BUY_ITEM, GET_RESOURCES");
+    ui_text(220, 140, 16, UI_MUTED, "The server checks the price. Buy sends the item name.");
     ui_text(220, 168, 16, UI_MUTED, "Item");
     ui_text(420, 168, 16, UI_MUTED, "Cost");
     ui_text(820, 168, 16, UI_MUTED, "Owned");
@@ -108,6 +119,7 @@ static void draw_shop(const ClientView *view) {
         g_shop = 0;
     }
 
+    int send = can_send(view);
     for (int i = 0; i < (int)(sizeof(SHOP) / sizeof(SHOP[0])); i++) {
         float y = 196 + i * 56;
         char owned[16];
@@ -116,26 +128,13 @@ static void draw_shop(const ClientView *view) {
         if (!view->stock_known) snprintf(owned, sizeof(owned), "--");
         else snprintf(owned, sizeof(owned), "%d", view->stock[SHOP[i].stock_index]);
         ui_text(820, (int)y + 8, 18, UI_TEXT, owned);
-        if (ui_button((Rectangle){ 900, y, 100, 32 }, "Buy", true, false)) {
-            char line[96];
-            /* TODO(ui-wire): send BUY_ITEM with data.item = SHOP[i].id. */
-            snprintf(line, sizeof(line), "NOT WIRED: BUY_ITEM %s", SHOP[i].id);
-            view_set_toast(line, TOAST_UNWIRED);
+        if (ui_button((Rectangle){ 900, y, 100, 32 }, "Buy", send, false)) {
+            ui_buy_item(SHOP[i].id);
         }
     }
 }
 
-static void draw_ranks(const ClientView *view) {
-    Rectangle panel = { 280, 100, 720, 500 };
-    ui_panel(panel);
-    ui_text(300, 116, 24, UI_TEXT, "Standings");
-    ui_text(300, 152, 16, UI_WARN, "NOT WIRED: GET_RESOURCES, RESOURCE_TICK, MATCH_RESULT");
-    ui_text(300, 180, 16, UI_MUTED, "Order: gold, iron, stone, wood.");
-
-    if (ui_button((Rectangle){ 860, 112, 100, 32 }, "Close", true, false)) {
-        g_ranks = 0;
-    }
-
+static void draw_rank_rows(const ClientView *view, int final_order) {
     ui_text(300, 216, 16, UI_MUTED, "Rank");
     ui_text(370, 216, 16, UI_MUTED, "Team");
     ui_text(560, 216, 16, UI_MUTED, "Gold");
@@ -143,24 +142,28 @@ static void draw_ranks(const ClientView *view) {
     ui_text(720, 216, 16, UI_MUTED, "Stone");
     ui_text(820, 216, 16, UI_MUTED, "Wood");
 
-    if (!view->teams_known) {
+    if (!view->standings_known) {
         ui_text(300, 260, 18, UI_TEXT, "No standings yet.");
         return;
     }
-    if (view->team_count <= 0) {
+    if (view->standing_count <= 0) {
         ui_text(300, 260, 18, UI_TEXT, "No teams in the match.");
         return;
     }
 
-    int n = view->team_count;
+    int n = view->standing_count;
     if (n > MAX_TEAMS) n = MAX_TEAMS;
-    TeamRow rows[MAX_TEAMS];
-    memcpy(rows, view->teams, (size_t)n * sizeof(TeamRow));
-    sort_teams(rows, n);
+    StandingRow rows[MAX_TEAMS];
+    memcpy(rows, view->standings, (size_t)n * sizeof(StandingRow));
+    if (!final_order) sort_standings(rows, n);
 
     int rank = 1;
     for (int i = 0; i < n; i++) {
-        if (i > 0 && cmp_resources(&rows[i], &rows[i - 1]) != 0) rank = i + 1;
+        if (!final_order) {
+            if (i > 0 && cmp_standings(&rows[i], &rows[i - 1]) != 0) rank = i + 1;
+        } else {
+            rank = rows[i].rank > 0 ? rows[i].rank : i + 1;
+        }
         Color fg = (view->my_team_id >= 0 && rows[i].team_id == view->my_team_id)
                        ? UI_ACCENT : UI_TEXT;
         char col[32];
@@ -179,6 +182,29 @@ static void draw_ranks(const ClientView *view) {
     }
 }
 
+static void draw_ranks(const ClientView *view) {
+    Rectangle panel = { 280, 100, 720, 500 };
+    ui_panel(panel);
+    ui_text(300, 116, 24, UI_TEXT, "Standings");
+    ui_text(300, 152, 16, UI_MUTED, "Order: gold, iron, stone, wood. Ties share a rank.");
+
+    if (ui_button((Rectangle){ 860, 112, 100, 32 }, "Close", true, false)) {
+        g_ranks = 0;
+    }
+    draw_rank_rows(view, 0);
+}
+
+static void draw_final(const ClientView *view) {
+    Rectangle panel = { 280, 100, 720, 500 };
+    ui_panel(panel);
+    ui_text(300, 116, 24, UI_TEXT, "Final standings");
+    ui_text(300, 152, 16, UI_MUTED, "Order: gold, iron, stone, wood. Ties share a rank.");
+    if (ui_button((Rectangle){ 760, 112, 200, 32 }, "Back to lobby", true, false)) {
+        view_finish_to_lobby();
+    }
+    draw_rank_rows(view, 1);
+}
+
 static const char *resource_name(int id) {
     if (id == 0) return "wood";
     if (id == 1) return "stone";
@@ -186,17 +212,43 @@ static const char *resource_name(int id) {
     return "";
 }
 
-static void draw_mine_detail(void) {
+static void draw_wrapped(int x, int y, int width, int size, Color color,
+                         const char *text);
+
+static void draw_elapsed(const ClientView *view) {
+    char buf[40];
+    long elapsed = -1;
+    if (view->match_clock_known && view->match_start > 0) {
+        if (view->match_elapsed_frozen) elapsed = view->match_elapsed_sec;
+        else elapsed = (long)(time(NULL) - view->match_start);
+        if (elapsed < 0) elapsed = 0;
+    }
+    if (elapsed < 0) {
+        snprintf(buf, sizeof(buf), "--:--:--");
+    } else {
+        snprintf(buf, sizeof(buf), "%02ld:%02ld:%02ld",
+                 elapsed / 3600, (elapsed % 3600) / 60, elapsed % 60);
+    }
+    ui_text(248, 22, 18, UI_TEXT, buf);
+}
+
+static void draw_mine_detail(const ClientView *view) {
     int site = g_picked;
-    Rectangle panel = { 340, 120, 600, 420 };
+    int show_question = view->question_known && view->question_site == site;
+    int send = can_send(view);
+    if (show_question) {
+        g_question_open = 1;
+    } else if (g_question_open) {
+        g_question_open = 0;
+        g_resource = -1;
+    }
+    Rectangle panel = { 280, 96, 720, 520 };
     char title[32];
     snprintf(title, sizeof(title), "Mine %d", site);
     ui_panel(panel);
-    ui_text(360, 136, 24, UI_TEXT, title);
-    ui_text(360, 172, 16, UI_WARN, "NOT WIRED: GET_QUESTION, SUBMIT_ANSWER, MINE_UPDATE");
-    ui_text(360, 204, 16, UI_MUTED, "Question text arrives with GET_QUESTION.");
+    ui_text(300, 112, 24, UI_TEXT, title);
 
-    if (ui_button((Rectangle){ 820, 132, 100, 32 }, "Close", true, false)) {
+    if (ui_button((Rectangle){ 860, 108, 100, 32 }, "Close", true, false)) {
         g_picked = 0;
         g_resource = -1;
         return;
@@ -204,39 +256,59 @@ static void draw_mine_detail(void) {
 
     const char *names[] = { "Wood", "Stone", "Iron" };
     for (int i = 0; i < 3; i++) {
-        if (ui_button((Rectangle){ 360 + i * 140, 240, 124, 36 },
-                      names[i], true, g_resource == i)) {
+        if (ui_button((Rectangle){ 300 + i * 140, 156, 124, 36 },
+                      names[i], send, g_resource == i)) {
             g_resource = i;
         }
     }
 
-    if (ui_button((Rectangle){ 360, 296, 200, 36 }, "Ask question", true, false)) {
-        char line[96];
+    if (ui_button((Rectangle){ 740, 156, 200, 36 }, "Ask question", send, false)) {
         if (g_resource < 0) {
             view_set_toast("Select wood, stone, or iron first.", TOAST_INFO);
         } else {
-            /* TODO(ui-wire): send GET_QUESTION
-               data.scope = "mine", data.site_id, data.resource. */
-            snprintf(line, sizeof(line),
-                     "NOT WIRED: GET_QUESTION site %d resource %s",
-                     site, resource_name(g_resource));
-            view_set_toast(line, TOAST_UNWIRED);
+            ui_get_question(site, resource_name(g_resource));
         }
     }
 
-    ui_text(360, 348, 16, UI_MUTED, "Answers 0 to 3. Choices are not loaded.");
-    for (int i = 0; i < 4; i++) {
-        char label[16];
-        snprintf(label, sizeof(label), "Answer %d", i);
-        if (ui_button((Rectangle){ 360 + (i % 2) * 200, 376 + (i / 2) * 44, 180, 36 },
-                      label, true, false)) {
-            char line[96];
-            /* TODO(ui-wire): send SUBMIT_ANSWER
-               data.scope = "mine", data.question_id, data.answer. */
-            snprintf(line, sizeof(line),
-                     "NOT WIRED: SUBMIT_ANSWER site %d answer %d", site, i);
-            view_set_toast(line, TOAST_UNWIRED);
+    if (!show_question) {
+        ui_text(300, 220, 16, UI_MUTED, "Ask a question to load the prompt and choices.");
+        return;
+    }
+
+    draw_wrapped(300, 214, 680, 18, UI_TEXT, view->question_prompt);
+    for (int i = 0; i < view->question_count && i < 4; i++) {
+        const char *label = view->question_choices[i][0]
+                                ? view->question_choices[i] : "Answer";
+        if (ui_button((Rectangle){ 300 + (i % 2) * 330, 320 + (i / 2) * 64, 310, 48 },
+                      label, send, false)) {
+            ui_submit_answer(view->question_id, i);
         }
+    }
+}
+
+static void draw_wrapped(int x, int y, int width, int size, Color color,
+                         const char *text) {
+    if (!text || !text[0]) return;
+    int len = (int)strlen(text);
+    int i = 0;
+    for (int row = 0; row < 3 && i < len; row++) {
+        char line[160];
+        int take = 0;
+        int last_space = -1;
+        while (i + take < len && take < (int)sizeof(line) - 1) {
+            line[take] = text[i + take];
+            if (line[take] == ' ') last_space = take;
+            line[take + 1] = '\0';
+            if (MeasureText(line, size) > width) break;
+            take++;
+        }
+        if (take == 0) break;
+        if (i + take < len && last_space > 0) {
+            line[last_space] = '\0';
+            take = last_space + 1;
+        }
+        ui_text(x, y + row * (size + 6), size, color, line);
+        i += take;
     }
 }
 
@@ -307,15 +379,21 @@ static void castle_lines(const ClientView *view, int index, char *line2, int n2,
 void screen_game(const ClientView *view) {
     DrawRectangle(0, 0, UI_WIDTH, BAR_H, UI_PANEL);
     ui_text(20, 18, 26, UI_TEXT, "Match");
+    draw_elapsed(view);
 
     if (ui_button((Rectangle){ 130, 14, 100, 36 }, "Back", true, false)) {
-        view_set_screen(SCREEN_LOBBY);
+        if (view->match_over) view_finish_to_lobby();
+        else view_set_screen(SCREEN_LOBBY);
     }
 
-    res_pair(520, 14, "Wood", view->resources_known, view->wood);
-    res_pair(640, 14, "Stone", view->resources_known, view->stone);
-    res_pair(760, 14, "Iron", view->resources_known, view->iron);
-    res_pair(880, 14, "Gold", view->resources_known, view->gold);
+    res_pair(480, 14, "Wood", view->resources_known, view->wood,
+             view->delta_known, view->delta_wood);
+    res_pair(600, 14, "Stone", view->resources_known, view->stone,
+             view->delta_known, view->delta_stone);
+    res_pair(720, 14, "Iron", view->resources_known, view->iron,
+             view->delta_known, view->delta_iron);
+    res_pair(840, 14, "Gold", view->resources_known, view->gold,
+             view->delta_known, view->delta_gold);
 
     if (ui_button((Rectangle){ 1020, 14, 110, 36 }, "Shop", true, g_shop)) {
         g_shop = !g_shop;
@@ -332,7 +410,7 @@ void screen_game(const ClientView *view) {
         }
     }
 
-    bool block = g_shop || g_ranks || g_picked;
+    bool block = view->match_over || g_shop || g_ranks || g_picked;
     int x0 = grid_x();
     int mine_y = BAR_H + 36;
     ui_text(x0, BAR_H + 10, 16, UI_MUTED, "Mines");
@@ -378,20 +456,21 @@ void screen_game(const ClientView *view) {
         }
     }
 
-    if (IsKeyPressed(KEY_ESCAPE)) {
+    if (IsKeyPressed(KEY_ESCAPE) && !view->match_over) {
         g_shop = 0;
         g_ranks = 0;
         g_picked = 0;
     }
 
-    ui_text(24, 640, 16, UI_MUTED,
-            "Local preview. Clicks on this screen are not sent.");
+    ui_text(24, 692, 16, UI_MUTED,
+            "Castle equip and attack are not sent yet.");
 
-    if (g_shop || g_ranks || g_picked) {
+    if (block) {
         DrawRectangle(0, BAR_H, UI_WIDTH, UI_HEIGHT - BAR_H, (Color){ 0, 0, 0, 140 });
     }
-    if (g_shop) draw_shop(view);
+    if (view->match_over) draw_final(view);
+    else if (g_shop) draw_shop(view);
     else if (g_ranks) draw_ranks(view);
-    else if (g_picked >= 1 && g_picked <= 6) draw_mine_detail();
+    else if (g_picked >= 1 && g_picked <= 6) draw_mine_detail(view);
     else if (g_picked >= 7 && g_picked <= 9) draw_castle_detail();
 }

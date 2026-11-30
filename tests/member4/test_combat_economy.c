@@ -47,6 +47,12 @@ void send_response(ClientSession *session, int status, const char *msg, cJSON *d
     }
 }
 
+void send_error(ClientSession *session, int status, const char *error,
+                const char *msg, cJSON *data) {
+    require(error && *error, "structured economy error has a code");
+    send_response(session, status, msg, data);
+}
+
 static void record_event(const char *event, cJSON *payload) {
     /* The real ticker calls this on its worker thread. Keep the transport
      * capture independent of the game lock and synchronize with the waiter. */

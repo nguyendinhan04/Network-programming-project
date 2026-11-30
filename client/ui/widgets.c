@@ -44,14 +44,14 @@ bool ui_button(Rectangle r, const char *label, bool enabled, bool selected) {
     return hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 }
 
-void ui_textbox(Rectangle r, char *buf, int cap, bool focused,
+void ui_textbox(Rectangle r, char *buf, int cap, bool enabled, bool focused,
                 bool secret, const char *placeholder) {
     if (!buf || cap <= 1) return;
 
     DrawRectangleRec(r, UI_BG);
-    DrawRectangleLinesEx(r, 1, focused ? UI_ACCENT : UI_LINE);
+    DrawRectangleLinesEx(r, 1, enabled && focused ? UI_ACCENT : UI_LINE);
 
-    if (focused) {
+    if (enabled && focused) {
         int key = GetCharPressed();
         while (key > 0) {
             if (key >= 32 && key <= 126 && (int)strlen(buf) < cap - 1) {
@@ -69,7 +69,7 @@ void ui_textbox(Rectangle r, char *buf, int cap, bool focused,
 
     char shown[128];
     shown[0] = '\0';
-    if (buf[0] == '\0' && !focused && placeholder) {
+    if (buf[0] == '\0' && (!enabled || !focused) && placeholder) {
         ui_text((int)r.x + 10, (int)r.y + 9, 18, UI_MUTED, placeholder);
         return;
     }
@@ -84,7 +84,7 @@ void ui_textbox(Rectangle r, char *buf, int cap, bool focused,
     }
 
     ui_text((int)r.x + 10, (int)r.y + 9, 18, UI_TEXT, shown);
-    if (focused && ((int)(GetTime() * 2) % 2) == 0) {
+    if (enabled && focused && ((int)(GetTime() * 2) % 2) == 0) {
         int w = MeasureText(shown, 18);
         DrawRectangle((int)r.x + 12 + w, (int)r.y + 8, 2, 20, UI_TEXT);
     }

@@ -43,6 +43,56 @@ static int send_auth(const char *cmd, const char *username, const char *password
     return 1;
 }
 
+static int send_request(const char *cmd, cJSON *data) {
+    if (!client_is_connected()) {
+        cJSON_Delete(data);
+        view_set_toast("Not connected.", TOAST_ERROR);
+        return 0;
+    }
+    if (!view_begin_command(cmd)) {
+        cJSON_Delete(data);
+        view_set_toast("Waiting for the server...", TOAST_INFO);
+        return 0;
+    }
+
+    cJSON *request = cJSON_CreateObject();
+    if (!request || !data) {
+        cJSON_Delete(request);
+        cJSON_Delete(data);
+        view_end_command();
+        view_set_toast("Could not build the request.", TOAST_ERROR);
+        return 0;
+    }
+    cJSON_AddStringToObject(request, "cmd", cmd);
+    cJSON_AddItemToObject(request, "data", data);
+    client_send_command(request);
+    cJSON_Delete(request);
+    view_set_toast("Waiting for the server...", TOAST_INFO);
+    return 1;
+}
+
+static cJSON *new_data(void) {
+    cJSON *data = cJSON_CreateObject();
+    if (!data) view_set_toast("Could not build the request.", TOAST_ERROR);
+    return data;
+}
+
+static void send_id_command(const char *cmd, const char *field, int id) {
+    cJSON *data = new_data();
+    if (data) cJSON_AddNumberToObject(data, field, id);
+    send_request(cmd, data);
+}
+
+static void send_action_command(const char *cmd, const char *id_field,
+                                int id, int accept) {
+    cJSON *data = new_data();
+    if (data) {
+        cJSON_AddNumberToObject(data, id_field, id);
+        cJSON_AddBoolToObject(data, "accept", accept != 0);
+    }
+    send_request(cmd, data);
+}
+
 void ui_send_login(const char *username, const char *password) {
     send_auth(CMD_LOGIN, username, password);
 }
@@ -78,6 +128,93 @@ void ui_send_logout(void) {
     view_set_toast("Waiting for the server...", TOAST_INFO);
 }
 
+void ui_list_lobbies(void) {
+    send_request(CMD_LIST_LOBBIES, new_data());
+}
+
+void ui_create_lobby(const char *name) {
+    cJSON *data = new_data();
+    if (data && name) cJSON_AddStringToObject(data, "lobby_name", name);
+    send_request(CMD_CREATE_LOBBY, data);
+}
+
+void ui_join_lobby(int lobby_id) {
+    send_id_command(CMD_JOIN_LOBBY, "lobby_id", lobby_id);
+}
+
+void ui_leave_lobby(void) {
+    send_request(CMD_LEAVE_LOBBY, new_data());
+}
+
+void ui_list_teams(void) {
+    send_request(CMD_LIST_TEAMS, new_data());
+}
+
+void ui_create_team(const char *name) {
+    cJSON *data = new_data();
+    if (data && name) cJSON_AddStringToObject(data, "team_name", name);
+    send_request(CMD_CREATE_TEAM, data);
+}
+
+void ui_request_join(int team_id) {
+    send_id_command(CMD_REQUEST_JOIN, "team_id", team_id);
+}
+
+void ui_approve_join(int request_id, int accept) {
+    send_action_command(CMD_APPROVE_JOIN, "request_id", request_id, accept);
+}
+
+void ui_respond_invite(int invite_id, int accept) {
+    send_action_command(CMD_RESPOND_INVITE, "invite_id", invite_id, accept);
+}
+
+void ui_leave_team(void) {
+    send_request(CMD_LEAVE_TEAM, new_data());
+}
+
+void ui_disband_team(void) {
+    send_request(CMD_DISBAND_TEAM, new_data());
+}
+
+void ui_toggle_ready(int ready) {
+    cJSON *data = new_data();
+    if (data) cJSON_AddBoolToObject(data, "ready", ready != 0);
+    send_request(CMD_TOGGLE_READY, data);
+}
+
+void ui_start_game(void) {
+    send_request(CMD_START_GAME, new_data());
+}
+
+int ui_get_resources(void) {
+    return send_request(CMD_GET_RESOURCES, new_data());
+}
+
+void ui_get_question(int site_id, const char *resource) {
+    cJSON *data = new_data();
+    if (!data) return;
+    cJSON_AddStringToObject(data, "scope", "mine");
+    cJSON_AddNumberToObject(data, "site_id", site_id);
+    cJSON_AddStringToObject(data, "resource", resource ? resource : "");
+    send_request(CMD_GET_QUESTION, data);
+}
+
+void ui_submit_answer(const char *question_id, int answer) {
+    cJSON *data = new_data();
+    if (!data) return;
+    cJSON_AddStringToObject(data, "scope", "mine");
+    cJSON_AddStringToObject(data, "question_id", question_id ? question_id : "");
+    cJSON_AddNumberToObject(data, "answer", answer);
+    send_request(CMD_SUBMIT_ANSWER, data);
+}
+
+void ui_buy_item(const char *item) {
+    cJSON *data = new_data();
+    if (!data) return;
+    cJSON_AddStringToObject(data, "item", item ? item : "");
+    send_request(CMD_BUY_ITEM, data);
+}
+
 static void draw_toast(const ClientView *view) {
     if (!view->toast[0]) return;
 
@@ -106,17 +243,31 @@ void ui_run(void) {
     SetTargetFPS(60);
 
     ScreenId shown = SCREEN_LOGIN;
+    int resources_fetched = 0;
     while (!WindowShouldClose()) {
         view_observe_link(client_is_connected());
 
         ClientView snap;
         view_copy(&snap);
 
+        if (!snap.lobby_is_running) resources_fetched = 0;
+
         if (snap.screen != shown) {
             if (snap.screen == SCREEN_LOGIN) screen_login_on_enter();
-            if (snap.screen == SCREEN_LOBBY) screen_lobby_reset();
+            if (snap.screen == SCREEN_LOBBY) {
+                screen_lobby_reset();
+                if (snap.logged_in) ui_list_lobbies();
+            }
             if (snap.screen == SCREEN_GAME) screen_game_reset();
             shown = snap.screen;
+        }
+
+        /* One GET_RESOURCES per running match. The reply has no command
+           name, so this waits until no other request is outstanding. */
+        if (shown == SCREEN_GAME && snap.lobby_is_running && snap.logged_in &&
+            snap.link_up && !snap.match_over && !resources_fetched &&
+            snap.pending[0] == '\0') {
+            if (ui_get_resources()) resources_fetched = 1;
         }
 
         BeginDrawing();
