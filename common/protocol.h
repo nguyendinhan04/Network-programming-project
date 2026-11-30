@@ -17,6 +17,7 @@
 #define MAX_MEMBERS_PER_TEAM  3
 #define TICK_SCAN_SEC         1     /* one thread wakes and scans due yields */
 #define TICK_INTERVAL_SEC     30    /* gap between two credits of the same site or castle */
+#define MAX_DEF_LAYERS        8
 #define GAME_DURATION_SEC     (4 * 3600)
 #define MINE_COUNT            6
 #define CASTLE_COUNT          3

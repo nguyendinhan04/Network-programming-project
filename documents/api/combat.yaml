@@ -112,7 +112,7 @@ paths:
                       description: Revision của thành đang hiển thị trên radar.
       responses:
         '200':
-          description: Gia cố giáp lâu đài thành công
+          description: Gia cố thành công. Data trả `castle`, `item` và `stock_remaining` của đội thực hiện.
         '400':
           description: Yêu cầu sai hoặc trận chưa chạy hay đã hết hạn.
         '401':
@@ -187,7 +187,7 @@ paths:
                       description: Revision của thành đang hiển thị trên radar.
       responses:
         '200':
-          description: Phá lớp tường ngoài. Trả trạng thái thành, lớp vừa phá và số vũ khí còn lại.
+          description: Phá lớp tường ngoài. Data trả `castle`, `destroyed_layer`, `item` và `stock_remaining` của đội thực hiện.
         '400':
           description: Yêu cầu sai hoặc trận chưa chạy hay đã hết hạn.
         '401':

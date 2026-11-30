@@ -55,7 +55,6 @@ typedef struct {
 // Castle
 // ---------------------------------------------------------------------------
 
-#define MAX_DEF_LAYERS 8
 
 typedef struct {
     int      castle_id;

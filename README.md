@@ -13,7 +13,7 @@
 | **TV1** | Hạ tầng mạng, Socket I/O, Xác thực & Phân quyền, Logger | `server/main.c`, `server/session.*`, `server/net_helpers.*`, `server/router.*`, `server/db_manager.*`, `server/modules/auth.*`, `common/logger.*`, `common/ring_buffer.*` |
 | **TV2** | Quản lý đội chơi & Sảnh chờ (Lobby) | `server/modules/team.*` |
 | **TV3** | Vòng đời trận đấu, Bản đồ, Khai thác mỏ & Shop | `server/modules/economy.*` |
-| **TV4** | Công - Thủ thành, Lâu đài & Vũ khí | `server/modules/combat.*` |
+| **TV4** | Công - Thủ thành, Lâu đài & Vũ khí | `server/modules/combat.c`, `server/modules/combat.h` |
 
 ---
 
@@ -37,6 +37,7 @@ Network-programming-project/
 │   ├── net_helpers.h / .c      # JSON send helpers
 │   ├── router.h / .c           # Command dispatch table
 │   ├── db_manager.h / .c       # SQLite user DB
+│   ├── member4/                # Castle question bank
 │   └── modules/
 │       ├── auth.h / .c         # TV1: register / login
 │       ├── team.h / .c         # TV2: team management
@@ -75,6 +76,8 @@ sudo pacman -S sqlite
 brew install sqlite
 ```
 
+Client đồ họa dùng Raylib. Xem [UI.md](UI.md) để cài Raylib và chạy client.
+
 ---
 
 ## Build
@@ -102,6 +105,8 @@ make clean
 # Kết nối client đến server
 ./bin/client 127.0.0.1 8080
 ```
+
+Chạy server từ thư mục gốc của repo để nạp `server/member4/castle_questions.json`. Trong client Raylib, chọn một lâu đài trên màn hình trận để xem chủ thành và tường, gắn tường cho thành của đội, tấn công tường ngoài hoặc mở câu hỏi chiếm thành.
 
 ---
 

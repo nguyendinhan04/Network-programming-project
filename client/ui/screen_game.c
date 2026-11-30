@@ -1,7 +1,6 @@
 // =============================================================================
 // File   : client/ui/screen_game.c
-// Purpose: Match board. Mine, shop, and resource actions are sent.
-//          Castle equip and attack stay local until TV4 defines them.
+// Purpose: Match board, mines, shop, resources, and castle combat.
 // =============================================================================
 
 #include "ui.h"
@@ -21,6 +20,7 @@ static int g_ranks;
 static int g_picked;          /* 0 none, 1..6 mine, 7..9 castle */
 static int g_resource = -1;   /* -1 none, 0 wood, 1 stone, 2 iron */
 static int g_question_open;   /* 1 while the current site is showing choices */
+static int g_combat_item = -1;
 
 typedef struct {
     const char *id;
@@ -47,6 +47,7 @@ void screen_game_reset(void) {
     g_picked = 0;
     g_resource = -1;
     g_question_open = 0;
+    g_combat_item = -1;
 }
 
 static int grid_x(void) {
@@ -312,36 +313,6 @@ static void draw_wrapped(int x, int y, int width, int size, Color color,
     }
 }
 
-static void draw_castle_detail(void) {
-    int castle = g_picked - 6;
-    Rectangle panel = { 340, 160, 600, 320 };
-    char title[32];
-    snprintf(title, sizeof(title), "Castle %d", castle);
-    ui_panel(panel);
-    ui_text(360, 176, 24, UI_TEXT, title);
-    ui_text(360, 216, 16, UI_WARN,
-            "NOT WIRED: GET_CASTLE_INFO, EQUIP_DEFENSE, ATTACK_CASTLE");
-    ui_text(360, 248, 16, UI_MUTED, "Owner and defense are not loaded.");
-    ui_text(360, 272, 16, UI_MUTED, "Castle questions are still a TV4 stub.");
-
-    if (ui_button((Rectangle){ 820, 172, 100, 32 }, "Close", true, false)) {
-        g_picked = 0;
-        return;
-    }
-    if (ui_button((Rectangle){ 360, 320, 160, 36 }, "Equip", true, false)) {
-        char line[80];
-        /* TODO(ui-wire): send EQUIP_DEFENSE once TV4 defines the fields. */
-        snprintf(line, sizeof(line), "NOT WIRED: EQUIP_DEFENSE castle %d", castle);
-        view_set_toast(line, TOAST_UNWIRED);
-    }
-    if (ui_button((Rectangle){ 536, 320, 160, 36 }, "Attack", true, false)) {
-        char line[80];
-        /* TODO(ui-wire): send ATTACK_CASTLE once TV4 defines the fields. */
-        snprintf(line, sizeof(line), "NOT WIRED: ATTACK_CASTLE castle %d", castle);
-        view_set_toast(line, TOAST_UNWIRED);
-    }
-}
-
 static void mine_lines(const ClientView *view, int index, char *line2, int n2,
                        char *line3, int n3) {
     const MineView *mine = &view->mines[index];
@@ -365,7 +336,7 @@ static void mine_lines(const ClientView *view, int index, char *line2, int n2,
 static void castle_lines(const ClientView *view, int index, char *line2, int n2,
                          char *line3, int n3) {
     const CastleView *castle = &view->castles[index];
-    if (!view->castles_known) {
+    if (!castle->revision) {
         snprintf(line2, (size_t)n2, "No data");
         line3[0] = '\0';
         return;
@@ -374,6 +345,95 @@ static void castle_lines(const ClientView *view, int index, char *line2, int n2,
     else if (castle->owner_team_id < 0) snprintf(line2, (size_t)n2, "Neutral");
     else snprintf(line2, (size_t)n2, "Team %d", castle->owner_team_id);
     snprintf(line3, (size_t)n3, "DEF %d", castle->def_total);
+}
+
+static const char *combat_item_label(const char *item) {
+    for (int i = 0; i < ITEM_COUNT; i++) {
+        if (strcmp(item, SHOP[i].id) == 0) return SHOP[i].label;
+    }
+    return item;
+}
+
+static void draw_castle_items(const ClientView *view, const CastleView *castle, bool own) {
+    bool send = can_send(view);
+    int first = own ? ITEM_FENCE : ITEM_BALLISTA;
+    int end = own ? ITEM_BALLISTA : ITEM_COUNT;
+    if (g_combat_item < first || g_combat_item >= end) g_combat_item = -1;
+
+    ui_text(300, 376, 16, UI_MUTED, own ? "Team walls" : "Team weapons");
+    if (ui_button((Rectangle){ 820, 364, 142, 32 }, "Refresh stock", send, false)) {
+        ui_get_resources();
+    }
+    for (int i = first; i < end; i++) {
+        char label[48];
+        int stock = view->stock[SHOP[i].stock_index];
+        if (view->stock_known) snprintf(label, sizeof(label), "%s (%d)", SHOP[i].label, stock);
+        else snprintf(label, sizeof(label), "%s (--)", SHOP[i].label);
+        if (ui_button((Rectangle){ 300 + (i - first) * 168, 410, 156, 38 },
+                      label, send && stock > 0, g_combat_item == i)) {
+            g_combat_item = i;
+        }
+    }
+
+    bool wall_limit = own && castle->layer_count == MAX_DEF_LAYERS;
+    bool has_item = g_combat_item >= 0 && view->stock[SHOP[g_combat_item].stock_index] > 0;
+    if (ui_button((Rectangle){ 300, 470, 190, 38 }, own ? "Equip wall" : "Attack outer wall",
+                  send && has_item && !wall_limit, false)) {
+        ui_castle_item(castle, SHOP[g_combat_item].id, own);
+    }
+    if (wall_limit) ui_text(512, 480, 16, UI_MUTED, "Wall limit reached");
+}
+
+static void draw_castle_detail(const ClientView *view) {
+    int index = g_picked - MINE_COUNT - 1;
+    int id = index + 1;
+    const CastleView *castle = &view->castles[index];
+    char title[24], owner[64], defense[24];
+    snprintf(title, sizeof(title), "Castle %d", id);
+    ui_panel((Rectangle){ 280, 96, 720, 520 });
+    ui_text(300, 112, 24, UI_TEXT, title);
+    if (ui_button((Rectangle){ 860, 108, 100, 32 }, "Close", true, false)) {
+        g_picked = 0;
+        return;
+    }
+    bool send = can_send(view);
+    if (ui_button((Rectangle){ 710, 108, 140, 32 }, "Refresh castle", send, false)) {
+        ui_get_castles();
+    }
+
+    castle_lines(view, index, owner, sizeof(owner), defense, sizeof(defense));
+    ui_text(300, 160, 20, UI_TEXT, owner);
+    if (!castle->revision) return;
+    ui_text(300, 194, 18, UI_MUTED, defense);
+    bool own = view->my_team_id >= 0 && view->my_team_id == castle->owner_team_id;
+    if (!own && castle->question_open) {
+        if (ui_button((Rectangle){ 300, 232, 216, 36 }, "Open capture question", send, false)) {
+            ui_get_castle_question(id);
+        }
+        if (view->question_known && view->question_castle == id) {
+            draw_wrapped(300, 284, 660, 18, UI_TEXT, view->question_prompt);
+            for (int i = 0; i < view->question_count; i++) {
+                if (ui_button((Rectangle){ 300 + (i % 2) * 336, 376 + (i / 2) * 58, 320, 44 },
+                              view->question_choices[i], send, false)) {
+                    ui_submit_castle_answer(id, view->question_id, i);
+                }
+            }
+        }
+        return;
+    }
+
+    if (castle->layer_count > 0) {
+        ui_text(300, 228, 16, UI_MUTED, "Walls (outermost first)");
+        for (int i = 0; i < castle->layer_count; i++) {
+            char line[80];
+            snprintf(line, sizeof(line), "%d. %s   DEF %d", i + 1,
+                     combat_item_label(castle->layers[i].item), castle->layers[i].defense);
+            ui_text(300 + (i / 4) * 336, 254 + (i % 4) * 25, 17, UI_TEXT, line);
+        }
+    } else {
+        ui_text(300, 228, 16, UI_MUTED, "No walls. Opponents can attempt capture.");
+    }
+    if (own || castle->layer_count > 0) draw_castle_items(view, castle, own);
 }
 
 void screen_game(const ClientView *view) {
@@ -450,7 +510,8 @@ void screen_game(const ClientView *view) {
         snprintf(title, sizeof(title), "Castle %d", i + 1);
         castle_lines(view, i, line2, (int)sizeof(line2), line3, (int)sizeof(line3));
         if (draw_cell(r, !block, UI_WARN, title, line2, line3)) {
-            g_picked = 7 + i;
+            g_picked = MINE_COUNT + 1 + i;
+            g_combat_item = -1;
             g_shop = 0;
             g_ranks = 0;
         }
@@ -462,9 +523,6 @@ void screen_game(const ClientView *view) {
         g_picked = 0;
     }
 
-    ui_text(24, 692, 16, UI_MUTED,
-            "Castle equip and attack are not sent yet.");
-
     if (block) {
         DrawRectangle(0, BAR_H, UI_WIDTH, UI_HEIGHT - BAR_H, (Color){ 0, 0, 0, 140 });
     }
@@ -472,5 +530,5 @@ void screen_game(const ClientView *view) {
     else if (g_shop) draw_shop(view);
     else if (g_ranks) draw_ranks(view);
     else if (g_picked >= 1 && g_picked <= 6) draw_mine_detail(view);
-    else if (g_picked >= 7 && g_picked <= 9) draw_castle_detail();
+    else if (block && g_picked > MINE_COUNT) draw_castle_detail(view);
 }
