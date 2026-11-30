@@ -27,6 +27,10 @@ static CommandRoute s_routes[] = {
     { CMD_LOGOUT,          handle_logout,          1, 0, 0 },
 
     /* ---- TV2: Quản lý Đội & Sảnh chờ ---- */
+    { CMD_LIST_LOBBIES,    handle_list_lobbies,    1, 0, 0 },
+    { CMD_CREATE_LOBBY,    handle_create_lobby,    1, 0, 0 },
+    { CMD_JOIN_LOBBY,      handle_join_lobby,      1, 0, 0 },
+    { CMD_LEAVE_LOBBY,     handle_leave_lobby,     1, 0, 0 },
     { CMD_CREATE_TEAM,     handle_create_team,     1, 0, 0 },
     { CMD_DISBAND_TEAM,    handle_disband_team,    1, 1, 0 },
     { CMD_INVITE_PLAYER,   handle_invite_player,   1, 1, 0 }, /* Chỉ Leader được mời */
@@ -40,7 +44,7 @@ static CommandRoute s_routes[] = {
     { CMD_TOGGLE_READY,    handle_toggle_ready,    1, 0, 0 },
 
     /* ---- TV3: Vòng đời trận đấu & Kinh tế mỏ ---- */
-    { CMD_START_GAME,      handle_start_game,      1, 1, 0 }, /* Chỉ Leader phát lệnh Start */
+    { CMD_START_GAME,      handle_start_game,      1, 0, 0 }, /* Lobby owner is checked by handler */
     { CMD_GET_QUESTION,    handle_get_question,    1, 0, 1 }, /* Phải trong trận */
     { CMD_SUBMIT_ANSWER,   handle_submit_answer,   1, 0, 1 }, /* Phải trong trận */
     { CMD_BUY_ITEM,        handle_buy_item,        1, 0, 1 }, /* Phải trong trận */
@@ -128,7 +132,7 @@ void router_dispatch(ClientSession *session, cJSON *request) {
     // Tầng 3.3: Kiểm tra Trạng thái trận đấu (State-based / In-game check)
     if (matched_route->require_in_game) {
         pthread_mutex_lock(&g_game_state.state_mutex);
-        int is_running = g_game_state.is_running;
+        int is_running = session->state == STATE_IN_GAME;
         pthread_mutex_unlock(&g_game_state.state_mutex);
 
         if (!is_running) {

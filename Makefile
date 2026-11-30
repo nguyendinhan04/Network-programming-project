@@ -59,6 +59,7 @@ CLI_BIN   = $(BIN_DIR)/client
 # ---------- Server sources ----------
 SRV_SRCS = server/main.c \
            server/session.c \
+           server/game_state.c \
            server/net_helpers.c \
            server/router.c \
            server/db_manager.c \
@@ -89,7 +90,7 @@ CLI_OBJS = $(CLI_SRCS:.c=.o)
 
 $(CLI_OBJS): CFLAGS += $(RAYLIB_CFLAGS)
 
-.PHONY: all server client clean test_rb test_logger test_db test_session test_router
+.PHONY: all server client clean test_rb test_logger test_db test_session test_router test_team test_yield test_view_game
 
 all: server client
 
@@ -125,6 +126,21 @@ test_router: $(BIN_DIR) $(filter-out server/main.c, $(SRV_SRCS)) tests/test_rout
 	$(CC) $(CFLAGS) -Icommon -Iserver $(filter-out server/main.c, $(SRV_SRCS)) tests/test_router.c -o $(BIN_DIR)/test_router $(LIBS)
 	@echo ">>> Running Router & Access Control Unit Tests:"
 	./$(BIN_DIR)/test_router
+
+test_team: $(BIN_DIR) $(filter-out server/main.c, $(SRV_SRCS)) tests/test_team.c
+	$(CC) $(CFLAGS) -Icommon -Iserver $(filter-out server/main.c, $(SRV_SRCS)) tests/test_team.c -o $(BIN_DIR)/test_team $(LIBS)
+	@echo ">>> Running Lobby & Team Management Unit Tests:"
+	./$(BIN_DIR)/test_team
+
+test_yield: $(BIN_DIR) $(filter-out server/main.c, $(SRV_SRCS)) tests/test_yield.c
+	$(CC) $(CFLAGS) -Icommon -Iserver $(filter-out server/main.c, $(SRV_SRCS)) tests/test_yield.c -o $(BIN_DIR)/test_yield $(LIBS)
+	@echo ">>> Running Per-Lobby Economy Unit Tests:"
+	./$(BIN_DIR)/test_yield
+
+test_view_game: $(BIN_DIR) client/ui/view.c common/cJSON.c tests/test_view_game.c
+	$(CC) $(CFLAGS) -Icommon -Iclient/ui client/ui/view.c common/cJSON.c tests/test_view_game.c -o $(BIN_DIR)/test_view_game $(LIBS)
+	@echo ">>> Running In-Game View Tests:"
+	./$(BIN_DIR)/test_view_game
 
 $(BIN_DIR):
 	mkdir -p $(BIN_DIR)

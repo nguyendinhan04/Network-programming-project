@@ -41,10 +41,11 @@ void *ticker_thread_func(void *arg);
 
 /**
  * Call while holding state_mutex when a castle changes hands.
+ * lobby_id identifies the match-local castle set.
  * castle_id is 1..CASTLE_COUNT. new_owner < 0 releases it and clears gold.
  * A different owner schedules the first gold at now + TICK_INTERVAL_SEC.
  * The same owner keeps the existing schedule.
  */
-void economy_on_castle_owner(int castle_id, int new_owner);
+void economy_on_castle_owner(int lobby_id, int castle_id, int new_owner);
 
 #endif /* ECONOMY_H */

@@ -23,8 +23,21 @@ typedef enum {
 } ScreenId;
 
 typedef struct {
+    int  lobby_id;
+    char lobby_name[32];
+    char owner[32];
+    int  team_count;
+    int  player_count;
+    char status[16];
+} LobbyRow;
+
+typedef struct {
     int  team_id;
+    int  lobby_id;
     char team_name[32];
+    char leader[32];
+    int  member_count;
+    int  is_ready;
     int  wood;
     int  stone;
     int  iron;
@@ -46,6 +59,21 @@ typedef struct {
     char owner_name[32];
 } CastleView;
 
+/* Match totals. Separate from lobby TeamRow so a resource push cannot wipe ready state. */
+typedef struct {
+    int  rank;              /* 0 until MATCH_RESULT assigns a competition rank */
+    int  team_id;
+    char team_name[32];
+    int  wood;
+    int  stone;
+    int  iron;
+    int  gold;
+    int  delta_wood;
+    int  delta_stone;
+    int  delta_iron;
+    int  delta_gold;
+} StandingRow;
+
 /*
  * Fields named *_known stay 0 until a later change parses a real payload.
  * Screens must print "--" / "No data" while the flag is 0, even if the
@@ -60,16 +88,53 @@ typedef struct {
     char     toast[256];
     int      toast_kind;
 
+    int      my_lobby_id;
+    char     my_lobby_name[32];
+    char     lobby_owner[32];
+    int      selected_lobby_id;
+    LobbyRow lobbies[MAX_CLIENTS];
+    int      lobby_count;
+    int      lobbies_known;
+
     int my_team_id;
+    int selected_team_id;
+    int my_team_ready;
+    int my_team_leader;
+    int lobby_is_running;
+    int      incoming_request_id;
+    char     incoming_requester[32];
+    int      incoming_invite_id;
+    char     incoming_inviter[32];
     int wood;
     int stone;
     int iron;
     int gold;
     int resources_known;
+    int delta_wood;
+    int delta_stone;
+    int delta_iron;
+    int delta_gold;
+    int delta_known;
 
     TeamRow teams[MAX_TEAMS];
     int     team_count;
     int     teams_known;
+
+    StandingRow standings[MAX_TEAMS];
+    int         standing_count;
+    int         standings_known;
+    int         match_over;
+    time_t      match_start;          /* server clock from GAME_STARTED */
+    int         match_clock_known;
+    int         match_elapsed_frozen; /* 1 after MATCH_RESULT */
+    long        match_elapsed_sec;
+
+    int  question_known;
+    int  question_site;
+    char question_id[40];
+    char question_prompt[256];
+    char question_choices[4][96];
+    int  question_count;
 
     int stock[ITEM_COUNT];
     int stock_known;
@@ -94,14 +159,16 @@ void view_observe_link(int up);
 /* Local navigation. Does not send LOGOUT. */
 void view_leave_local(void);
 
+/* Leave the final-standings overlay and return to the lobby. Sends nothing. */
+void view_finish_to_lobby(void);
+
 /* Returns 0 when a command is already waiting. */
 int  view_begin_command(const char *cmd);
 void view_end_command(void);
 
 /*
  * Receiver-thread entry. `msg` is borrowed and must not be freed here.
- * Does not draw. LOGIN, REGISTER, and LOGOUT are applied. Every other
- * status and every event is marked and ignored. See UI.md.
+ * Does not draw. Applies auth, lobby, team, and in-game economy messages.
  */
 void view_on_message(cJSON *msg);
 

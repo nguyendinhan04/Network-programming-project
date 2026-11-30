@@ -7,8 +7,6 @@
 #ifndef TERMINAL_UI_H
 #define TERMINAL_UI_H
 
-#include "../server/game_state.h"   /* GameState */
-
 // ---------------------------------------------------------------------------
 // ANSI color codes
 // ---------------------------------------------------------------------------
@@ -30,7 +28,7 @@
 void tui_print_header(void);
 
 /** Render a compact game-state dashboard (teams, resources, castles). */
-void tui_print_dashboard(GameState *state);
+void tui_print_dashboard(int is_running);
 
 /** Append a timestamped log line to the event feed. */
 void tui_print_log(const char *msg);

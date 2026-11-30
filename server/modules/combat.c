@@ -38,10 +38,11 @@ void handle_occupy_castle(ClientSession *session, cJSON *data) {
     (void)session; (void)data;
 }
 
-void combat_prepare_castles(void) {
+void combat_prepare_castles(Castle castles[CASTLE_COUNT]) {
+    if (!castles) return;
     /* Placeholder ids. TV4 replaces this with a draw from the castle bank. */
     for (int i = 0; i < CASTLE_COUNT; i++) {
-        g_game_state.castles[i].active_question_id = i + 1;
+        castles[i].active_question_id = i + 1;
     }
 }
 

@@ -27,6 +27,7 @@ void session_manager_init(void) {
         s_sessions[i].client_ip[0] = '\0';
         s_sessions[i].role = ROLE_MEMBER;
         s_sessions[i].state = STATE_UNAUTHENTICATED;
+        s_sessions[i].lobby_id = -1;
         s_sessions[i].team_id = -1;
         ring_buffer_init(&s_sessions[i].rx_buf);
     }
@@ -46,6 +47,7 @@ ClientSession *session_create(int socket_fd, const char *client_ip) {
             s_sessions[i].token[0] = '\0';
             s_sessions[i].role = ROLE_MEMBER;
             s_sessions[i].state = STATE_UNAUTHENTICATED;
+            s_sessions[i].lobby_id = -1;
             s_sessions[i].team_id = -1;
 
             if (client_ip && strlen(client_ip) > 0) {
@@ -137,6 +139,7 @@ void session_destroy(int socket_fd) {
             s_sessions[i].client_ip[0] = '\0';
             s_sessions[i].state = STATE_UNAUTHENTICATED;
             s_sessions[i].role = ROLE_MEMBER;
+            s_sessions[i].lobby_id = -1;
             s_sessions[i].team_id = -1;
             ring_buffer_init(&s_sessions[i].rx_buf);
             break;

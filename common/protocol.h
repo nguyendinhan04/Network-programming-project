@@ -33,8 +33,37 @@
 #define STATUS_BAD_REQUEST    400
 #define STATUS_UNAUTHORIZED   401
 #define STATUS_FORBIDDEN      403
+#define STATUS_NOT_FOUND      404
 #define STATUS_CONFLICT       409
 #define STATUS_ERROR          500
+
+/* Machine-readable codes on non-200 economy replies. Field name is "error". */
+#define ERR_NOT_IN_LOBBY            "NOT_IN_LOBBY"
+#define ERR_LOBBY_NOT_FOUND         "LOBBY_NOT_FOUND"
+#define ERR_NOT_LOBBY_OWNER         "NOT_LOBBY_OWNER"
+#define ERR_MATCH_ALREADY_STARTED   "MATCH_ALREADY_STARTED"
+#define ERR_NOT_ENOUGH_TEAMS        "NOT_ENOUGH_TEAMS"
+#define ERR_PLAYER_WITHOUT_TEAM     "PLAYER_WITHOUT_TEAM"
+#define ERR_TEAM_NOT_READY          "TEAM_NOT_READY"
+#define ERR_START_PAYLOAD_FAILED    "START_PAYLOAD_FAILED"
+#define ERR_INVALID_REQUEST         "INVALID_REQUEST"
+#define ERR_MISSING_SCOPE           "MISSING_SCOPE"
+#define ERR_INVALID_SCOPE           "INVALID_SCOPE"
+#define ERR_MISSING_SITE            "MISSING_SITE"
+#define ERR_INVALID_SITE            "INVALID_SITE"
+#define ERR_QUESTION_UNAVAILABLE    "QUESTION_UNAVAILABLE"
+#define ERR_NOT_IN_TEAM             "NOT_IN_TEAM"
+#define ERR_NOT_TEAM_MEMBER         "NOT_TEAM_MEMBER"
+#define ERR_MINE_LOCKED             "MINE_LOCKED"
+#define ERR_SITE_TAKEN              "SITE_TAKEN"
+#define ERR_MISSING_ANSWER          "MISSING_ANSWER"
+#define ERR_INVALID_QUESTION_ID     "INVALID_QUESTION_ID"
+#define ERR_INVALID_ANSWER          "INVALID_ANSWER"
+#define ERR_QUESTION_NOT_FOUND      "QUESTION_NOT_FOUND"
+#define ERR_MISSING_ITEM            "MISSING_ITEM"
+#define ERR_INVALID_ITEM            "INVALID_ITEM"
+#define ERR_INSUFFICIENT_RESOURCES  "INSUFFICIENT_RESOURCES"
+#define ERR_RESPONSE_FAILED         "RESPONSE_FAILED"
 
 // ---------------------------------------------------------------------------
 // Enums
@@ -92,6 +121,10 @@ typedef struct {
 #define CMD_REGISTER        "REGISTER"
 #define CMD_LOGIN           "LOGIN"
 #define CMD_LOGOUT          "LOGOUT"
+#define CMD_LIST_LOBBIES    "LIST_LOBBIES"
+#define CMD_CREATE_LOBBY    "CREATE_LOBBY"
+#define CMD_JOIN_LOBBY      "JOIN_LOBBY"
+#define CMD_LEAVE_LOBBY     "LEAVE_LOBBY"
 #define CMD_CREATE_TEAM     "CREATE_TEAM"
 #define CMD_INVITE_PLAYER   "INVITE_PLAYER"
 #define CMD_REQUEST_JOIN    "REQUEST_JOIN"
@@ -123,5 +156,6 @@ typedef struct {
 #define EVENT_MINE_UPDATE     "MINE_UPDATE"
 #define EVENT_JOIN_REQUEST    "JOIN_REQUEST"
 #define EVENT_TEAM_UPDATE     "TEAM_UPDATE"
+#define EVENT_LOBBY_UPDATED  "LOBBY_UPDATED"
 
 #endif /* PROTOCOL_H */

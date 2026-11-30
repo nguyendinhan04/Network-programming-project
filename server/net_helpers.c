@@ -33,8 +33,8 @@ void send_json(int socket_fd, cJSON *json) {
     free(str);
 }
 
-void send_response(ClientSession *session, int status,
-                   const char *msg, cJSON *data) {
+static void send_envelope(ClientSession *session, int status, const char *error,
+                          const char *msg, cJSON *data) {
     if (!session || session->socket_fd < 0) {
         if (data) cJSON_Delete(data);
         return;
@@ -42,13 +42,26 @@ void send_response(ClientSession *session, int status,
 
     cJSON *resp = cJSON_CreateObject();
     cJSON_AddNumberToObject(resp, "status", status);
+    if (error && error[0]) {
+        cJSON_AddStringToObject(resp, "error", error);
+    }
     cJSON_AddStringToObject(resp, "msg", msg ? msg : "");
     if (data) {
-        cJSON_AddItemToObject(resp, "data", data); // cJSON sẽ quản lý vòng đời của data
+        cJSON_AddItemToObject(resp, "data", data);
     }
 
     send_json(session->socket_fd, resp);
     cJSON_Delete(resp);
+}
+
+void send_response(ClientSession *session, int status,
+                   const char *msg, cJSON *data) {
+    send_envelope(session, status, NULL, msg, data);
+}
+
+void send_error(ClientSession *session, int status, const char *error,
+                const char *msg, cJSON *data) {
+    send_envelope(session, status, error, msg, data);
 }
 
 void send_to_user(const char *username, const char *event, cJSON *payload) {
@@ -110,6 +123,42 @@ void broadcast_to_team(int team_id, const char *event, cJSON *payload) {
         free(buf);
     }
 
+    free(json_str);
+}
+
+void broadcast_to_lobby(int lobby_id, const char *event, cJSON *payload) {
+    if (lobby_id < 0 || !event) {
+        if (payload) cJSON_Delete(payload);
+        return;
+    }
+
+    ClientSession *all[MAX_CLIENTS];
+    int count = 0;
+    session_list_all(all, &count);
+
+    cJSON *msg = cJSON_CreateObject();
+    cJSON_AddStringToObject(msg, "event", event);
+    if (payload) cJSON_AddItemToObject(msg, "payload", payload);
+
+    char *json_str = cJSON_PrintUnformatted(msg);
+    cJSON_Delete(msg);
+    if (!json_str) return;
+
+    size_t len = strlen(json_str);
+    char *buf = (char *)malloc(len + 3);
+    if (buf) {
+        memcpy(buf, json_str, len);
+        buf[len] = '\r';
+        buf[len + 1] = '\n';
+        buf[len + 2] = '\0';
+
+        for (int i = 0; i < count; ++i) {
+            if (all[i]->lobby_id == lobby_id && all[i]->socket_fd >= 0) {
+                send(all[i]->socket_fd, buf, len + 2, 0);
+            }
+        }
+        free(buf);
+    }
     free(json_str);
 }
 

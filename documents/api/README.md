@@ -29,10 +29,17 @@ documents/api/
 | Thành viên / Module | File phụ trách | Nhiệm vụ chính |
 |---|---|---|
 | **TV1: Auth & Session** | `documents/api/auth.yaml` | `REGISTER`, `LOGIN`, `LOGOUT`, quản lý token session |
-| **TV2: Lobby & Team** | `documents/api/lobby_team.yaml` | `LIST_LOBBIES`, `CREATE_LOBBY`, `JOIN_LOBBY`, `LEAVE_LOBBY`, `CREATE_GROUP`, `JOIN_GROUP`, `LEAVE_GROUP`, `READY_GAME` |
+| **TV2: Lobby & Team** | `documents/api/lobby_team.yaml` | Lobby: `LIST_LOBBIES`, `CREATE_LOBBY`, `JOIN_LOBBY`, `LEAVE_LOBBY`; Team: `CREATE_TEAM`, `DISBAND_TEAM`, `LIST_TEAMS`, `LIST_MEMBERS`, `REQUEST_JOIN`, `APPROVE_JOIN`, `INVITE_PLAYER`, `RESPOND_INVITE`, `LEAVE_TEAM`, `KICK_MEMBER`, `TOGGLE_READY` |
 | **TV3: Economy & Resources** | `documents/api/economy.yaml` | `START_GAME`, `GET_QUESTION`, `SUBMIT_ANSWER`, `BUY_ITEM`, `GET_RESOURCES` |
 | **TV4: Castle & Combat** | `documents/api/combat.yaml` | `GET_CASTLE_STATUS`, `DEFEND_CASTLE`, `ATTACK_CASTLE`, `CASTLE_QUESTION`, `SUBMIT_CASTLE_ANSWER` |
 | **Chung: Server Push Events**| `documents/api/events.yaml` | `RESOURCE_TICK`, `CASTLE_OCCUPIED`, `LOBBY_UPDATED`, `GAME_OVER`, ... |
+
+### Mô hình và trạng thái triển khai TV2
+
+- Số Lobby không giới hạn; mỗi Lobby chứa tối đa 8 team, mỗi team tối đa 3 thành viên.
+- Người tạo Lobby là chủ Lobby, sau đó tạo team và trở thành team leader. Người chơi khác tham gia Lobby rồi tạo team hoặc gửi yêu cầu/nhận lời mời vào team.
+- Mỗi thành viên tự cập nhật Ready; một team Ready khi tất cả thành viên Ready. Chỉ chủ Lobby được bắt đầu trận khi có ít nhất 2 team, không còn người chơi chưa thuộc team và tất cả team đều Ready.
+- Team, trạng thái trận và sự kiện được cô lập theo Lobby. Các lệnh Lobby/team được triển khai trong server; `x-implementation-status: implemented` đánh dấu các endpoint đã có handler.
 
 ---
 

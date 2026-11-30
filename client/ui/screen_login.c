@@ -43,9 +43,11 @@ void screen_login(const ClientView *view) {
     ui_panel(card);
 
     ui_text((int)x, 250, 18, UI_TEXT, "Username");
-    ui_textbox(user_box, g_user, (int)sizeof(g_user), g_focus == 0, false, "username");
+    ui_textbox(user_box, g_user, (int)sizeof(g_user), true, g_focus == 0,
+               false, "username");
     ui_text((int)x, 322, 18, UI_TEXT, "Password");
-    ui_textbox(pass_box, g_pass, (int)sizeof(g_pass), g_focus == 1, true, "password");
+    ui_textbox(pass_box, g_pass, (int)sizeof(g_pass), true, g_focus == 1,
+               true, "password");
 
     bool submit = false;
     if (ui_button(login_btn, "Log in", online, false)) submit = true;
