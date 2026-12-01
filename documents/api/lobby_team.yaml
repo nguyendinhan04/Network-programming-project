@@ -37,9 +37,10 @@ paths:
         - TV2 - Lobby & Team
       summary: Tạo Lobby (CREATE_LOBBY)
       description: |
-        Tạo Lobby mới; người tạo trở thành chủ Lobby. Sau đó chủ Lobby tạo team riêng bằng
-        `CREATE_TEAM`. Chủ Lobby cũng là team leader của team mình tạo. Chỉ chủ Lobby được
-        bắt đầu trận khi có ít nhất 2 team, mọi người đã thuộc team và tất cả team đều Ready.
+        Tạo Lobby và team đầu tiên trong cùng một thao tác; người tạo là chủ Lobby và Leader
+        của team. `team_name` có thể được gửi cùng `lobby_name`; nếu bỏ qua, server dùng
+        username của người tạo làm tên team. Chỉ chủ Lobby được bắt đầu trận khi có ít nhất
+        2 team, mọi người đã thuộc team và tất cả team đều Ready.
       operationId: createLobby
       x-implementation-status: implemented
       requestBody:
@@ -59,6 +60,16 @@ paths:
                   lobby_name: "Phong Dau 101"
                   owner: "alice"
                   status: "WAITING"
+                  team:
+                    team_id: 12
+                    lobby_id: 3
+                    team_name: "Phoenix"
+                    member_count: 1
+                    is_ready: false
+                    members:
+                      - username: "alice"
+                        role: "LEADER"
+                        ready: false
         '400':
           description: Tên Lobby không hợp lệ
         '401':
@@ -256,7 +267,7 @@ paths:
       tags:
         - TV2 - Lobby & Team
       summary: Gửi yêu cầu vào team (REQUEST_JOIN)
-      description: Người chưa thuộc team gửi yêu cầu; server gửi sự kiện JOIN_REQUEST cho leader.
+      description: Người chưa thuộc team gửi yêu cầu; server gửi JOIN_REQUEST cho leader và JOIN_REQUEST_RESULT cho người yêu cầu khi yêu cầu được chấp nhận hoặc từ chối.
       operationId: requestJoin
       x-implementation-status: implemented
       requestBody:
@@ -307,7 +318,7 @@ paths:
       tags:
         - TV2 - Lobby & Team
       summary: Mời người chơi vào team (INVITE_PLAYER)
-      description: Chỉ leader được mời người đang online và chưa thuộc team; server gửi sự kiện TEAM_INVITE cho người được mời.
+      description: Chỉ leader được mời người đang online và chưa thuộc team; server gửi TEAM_INVITE cho người được mời và TEAM_INVITE_RESULT cho leader khi lời mời được chấp nhận hoặc từ chối.
       operationId: invitePlayer
       x-implementation-status: implemented
       requestBody:
@@ -338,7 +349,7 @@ paths:
       tags:
         - TV2 - Lobby & Team
       summary: Chấp nhận hoặc từ chối lời mời (RESPOND_INVITE)
-      description: Chỉ người nhận lời mời mới có thể phản hồi; accept=true thêm họ vào team.
+      description: Chỉ người nhận lời mời mới có thể phản hồi; accept=true thêm họ vào team và server gửi TEAM_INVITE_RESULT cho leader.
       operationId: respondInvite
       x-implementation-status: implemented
       requestBody:
@@ -644,6 +655,9 @@ components:
               properties:
                 lobby_name:
                   type: string
+                team_name:
+                  type: string
+                  description: Optional. Defaults to the creator's username.
     JoinLobbyRequest:
       allOf:
         - $ref: '#/components/schemas/BaseAuthenticatedRequest'

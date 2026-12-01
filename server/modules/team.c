@@ -387,6 +387,14 @@ static int lobby_name_is_valid(const char *name) {
     return 0;
 }
 
+static int team_name_has_non_whitespace(const char *name) {
+    if (!name) return 0;
+    for (const char *p = name; *p; ++p) {
+        if (*p != ' ' && *p != '\t' && *p != '\r' && *p != '\n') return 1;
+    }
+    return 0;
+}
+
 void handle_list_lobbies(ClientSession *session, cJSON *data) {
     (void)data;
     if (!session) return;
@@ -420,27 +428,46 @@ void handle_list_lobbies(ClientSession *session, cJSON *data) {
 
 void handle_create_lobby(ClientSession *session, cJSON *data) {
     const char *name;
+    const char *team_name = NULL;
+    cJSON *team_name_item = cJSON_GetObjectItem(data, "team_name");
     if (!session || !get_string_field(data, "lobby_name", &name) ||
         !lobby_name_is_valid(name)) {
         if (session) send_response(session, STATUS_BAD_REQUEST, "Ten Lobby khong hop le", NULL);
         return;
     }
+    if (team_name_item) {
+        if (!get_string_field(data, "team_name", &team_name) ||
+            strlen(team_name) >= sizeof(g_game_state.teams[0].team_name) ||
+            !team_name_has_non_whitespace(team_name)) {
+            send_response(session, STATUS_BAD_REQUEST, "Ten team khong hop le", NULL);
+            return;
+        }
+    } else {
+        team_name = session->username;
+    }
 
     int status = STATUS_OK;
-    const char *message = "Tao Lobby thanh cong";
+    const char *message = "Tao Lobby va team thanh cong";
     cJSON *response_data = NULL;
-    cJSON *event = NULL;
+    cJSON *team_response = NULL;
+    cJSON *lobby_event = NULL;
+    cJSON *team_event = NULL;
 
     pthread_mutex_lock(&g_game_state.state_mutex);
     if (session->lobby_id >= 0 || session->team_id >= 0 ||
         session->state != STATE_LOBBY) {
         status = STATUS_CONFLICT;
         message = "Ban da o trong Lobby hoac team";
+    } else if (!reserve_lobbies(g_game_state.lobby_count + 1) ||
+               !reserve_teams(g_game_state.team_count + 1)) {
+        status = STATUS_ERROR;
+        message = "Khong cap phat duoc bo nho cho Lobby va team";
     } else {
         int lobby_id = allocate_lobby_id();
-        if (lobby_id == 0 || !reserve_lobbies(g_game_state.lobby_count + 1)) {
+        int team_id = allocate_team_id();
+        if (lobby_id == 0 || team_id == 0) {
             status = STATUS_ERROR;
-            message = "Khong tao duoc Lobby";
+            message = "Khong cap phat duoc ID cho Lobby va team";
         } else {
             Lobby *lobby = &g_game_state.lobbies[g_game_state.lobby_count++];
             memset(lobby, 0, sizeof(*lobby));
@@ -454,22 +481,46 @@ void handle_create_lobby(ClientSession *session, cJSON *data) {
                 lobby->castles[i].active_question_id = -1;
                 lobby->castles[i].gold_owner_id = -1;
             }
+            Team *team = &g_game_state.teams[g_game_state.team_count++];
+            memset(team, 0, sizeof(*team));
+            team->team_id = team_id;
+            team->lobby_id = lobby_id;
+            snprintf(team->team_name, sizeof(team->team_name), "%s", team_name);
+            snprintf(team->members[0], sizeof(team->members[0]), "%s",
+                     session->username);
+            team->member_count = 1;
+            team->leader_idx = 0;
             session->lobby_id = lobby_id;
-            session->state = STATE_LOBBY;
-            session->team_id = -1;
-            session->role = ROLE_MEMBER;
+            session->team_id = team_id;
+            session->state = STATE_IN_TEAM;
+            session->role = ROLE_LEADER;
             response_data = make_lobby_data(lobby);
-            event = make_lobby_update(lobby, "CREATED");
-            if (!response_data || !event) {
+            team_response = make_team_data(team);
+            lobby_event = make_lobby_update(lobby, "CREATED");
+            team_event = make_team_update(team, "CREATED");
+            if (!response_data || !team_response || !lobby_event || !team_event) {
+                cJSON_Delete(response_data);
+                cJSON_Delete(team_response);
+                cJSON_Delete(lobby_event);
+                cJSON_Delete(team_event);
+                response_data = NULL;
+                team_response = NULL;
+                lobby_event = NULL;
+                team_event = NULL;
+                --g_game_state.team_count;
+                memset(team, 0, sizeof(*team));
                 --g_game_state.lobby_count;
                 memset(lobby, 0, sizeof(*lobby));
                 session->lobby_id = -1;
+                session->team_id = -1;
+                session->state = STATE_LOBBY;
+                session->role = ROLE_MEMBER;
                 status = STATUS_ERROR;
-                message = "Khong tao duoc phan hoi Lobby";
-                cJSON_Delete(response_data);
-                cJSON_Delete(event);
-                response_data = NULL;
-                event = NULL;
+                message = "Khong tao duoc phan hoi Lobby va team";
+            } else {
+                cJSON_AddItemToObject(response_data, "team", team_response);
+                team_response = NULL;
+                invalidate_user_actions(session->username);
             }
         }
     }
@@ -480,7 +531,8 @@ void handle_create_lobby(ClientSession *session, cJSON *data) {
         return;
     }
     send_response(session, STATUS_OK, message, response_data);
-    if (event) broadcast_all(EVENT_LOBBY_UPDATED, event);
+    broadcast_all(EVENT_LOBBY_UPDATED, lobby_event);
+    broadcast_to_lobby(session->lobby_id, EVENT_TEAM_UPDATE, team_event);
 }
 
 void handle_join_lobby(ClientSession *session, cJSON *data) {
@@ -1026,6 +1078,11 @@ void handle_approve_join(ClientSession *session, cJSON *data) {
     const char *message = accept ? "Da chap nhan yeu cau" : "Da tu choi yeu cau";
     Team snapshot;
     char requester[32] = "";
+    char requester_message[128] = "";
+    int result_team_id = -1;
+    char result_team_name[32] = "";
+    int notify_requester = 0;
+    int request_accepted = 0;
     int changed_team = 0;
 
     pthread_mutex_lock(&g_game_state.state_mutex);
@@ -1060,6 +1117,9 @@ void handle_approve_join(ClientSession *session, cJSON *data) {
         } else if (status == STATUS_OK) {
             JoinRequest *request = &g_game_state.join_requests[request_index];
             strcpy(requester, request->username);
+            result_team_id = team->team_id;
+            snprintf(result_team_name, sizeof(result_team_name), "%s",
+                     team->team_name);
             request->active = 0;
             if (accept) {
                 ClientSession *joiner = session_find_by_username(requester);
@@ -1087,7 +1147,20 @@ void handle_approve_join(ClientSession *session, cJSON *data) {
                     }
                     snapshot = *team;
                     changed_team = 1;
+                    request_accepted = 1;
                 }
+                notify_requester = 1;
+                if (request_accepted) {
+                    snprintf(requester_message, sizeof(requester_message),
+                             "Your request to join the team was accepted.");
+                } else {
+                    snprintf(requester_message, sizeof(requester_message),
+                             "Your request could not be accepted: %s", message);
+                }
+            } else {
+                notify_requester = 1;
+                snprintf(requester_message, sizeof(requester_message),
+                         "Your request to join the team was declined by the team leader.");
             }
         }
     }
@@ -1095,9 +1168,21 @@ void handle_approve_join(ClientSession *session, cJSON *data) {
 
     if (status != STATUS_OK) {
         send_response(session, status, message, NULL);
-        return;
+    } else {
+        send_response(session, STATUS_OK, message, NULL);
     }
-    send_response(session, STATUS_OK, message, NULL);
+
+    if (notify_requester) {
+        cJSON *event = cJSON_CreateObject();
+        cJSON_AddNumberToObject(event, "request_id", request_id);
+        cJSON_AddNumberToObject(event, "team_id", result_team_id);
+        cJSON_AddStringToObject(event, "team_name", result_team_name);
+        cJSON_AddBoolToObject(event, "accepted", request_accepted);
+        cJSON_AddStringToObject(event, "msg", requester_message);
+        send_to_user(requester, EVENT_JOIN_REQUEST_RESULT, event);
+    }
+
+    if (status != STATUS_OK) return;
     if (changed_team) {
         broadcast_to_lobby(snapshot.lobby_id, EVENT_TEAM_UPDATE,
                            make_team_update(&snapshot, "MEMBER_JOINED"));
@@ -1176,6 +1261,8 @@ void handle_invite_player(ClientSession *session, cJSON *data) {
                     invite->invite_id = invite_id;
                     invite->team_id = team->team_id;
                     strncpy(invite->username, username, sizeof(invite->username) - 1);
+                    strncpy(invite->inviter, session->username,
+                            sizeof(invite->inviter) - 1);
                     invite->active = 1;
                     team_id = team->team_id;
                     strcpy(team_name, team->team_name);
@@ -1212,6 +1299,13 @@ void handle_respond_invite(ClientSession *session, cJSON *data) {
     int status = STATUS_OK;
     const char *message = accept ? "Da chap nhan loi moi" : "Da tu choi loi moi";
     Team snapshot;
+    char inviter[32] = "";
+    char invitee[32] = "";
+    char team_name[32] = "";
+    char result_message[160] = "";
+    int result_team_id = -1;
+    int notify_inviter = 0;
+    int invite_accepted = 0;
     int changed_team = 0;
 
     pthread_mutex_lock(&g_game_state.state_mutex);
@@ -1229,54 +1323,87 @@ void handle_respond_invite(ClientSession *session, cJSON *data) {
         strcmp(g_game_state.invitations[invite_index].username, session->username) != 0) {
         status = STATUS_CONFLICT;
         message = "Loi moi khong ton tai hoac khong thuoc ve ban";
-    } else if (team_index < 0) {
-        g_game_state.invitations[invite_index].active = 0;
-        status = STATUS_CONFLICT;
-        message = "Doi khong con ton tai";
     } else {
         TeamInvitation *invite = &g_game_state.invitations[invite_index];
-        Team *team = &g_game_state.teams[team_index];
-        Lobby *lobby = game_state_find_lobby(team->lobby_id);
-        if (team->lobby_id != session->lobby_id || !lobby) {
-            invite->active = 0;
+        snprintf(inviter, sizeof(inviter), "%s", invite->inviter);
+        snprintf(invitee, sizeof(invitee), "%s", session->username);
+        result_team_id = invite->team_id;
+        invite->active = 0;
+        notify_inviter = inviter[0] != '\0';
+
+        if (team_index < 0) {
             status = STATUS_CONFLICT;
-            message = "Loi moi khong thuoc Lobby cua ban";
+            message = "Doi khong con ton tai";
         } else {
-            invite->active = 0;
-        }
-        if (status == STATUS_OK && accept) {
-            if (lobby->is_running || !session_is_free(session) ||
-                strcmp(lobby->owner_username, session->username) == 0) {
+            Team *team = &g_game_state.teams[team_index];
+            Lobby *lobby = game_state_find_lobby(team->lobby_id);
+            snprintf(team_name, sizeof(team_name), "%s", team->team_name);
+            if (team->lobby_id != session->lobby_id || !lobby) {
                 status = STATUS_CONFLICT;
-                message = "Ban khong the tham gia team nay";
-            } else if (team->member_count >= MAX_MEMBERS_PER_TEAM) {
-                status = STATUS_CONFLICT;
-                message = "Doi da du thanh vien";
-            } else {
-                int member_index = team->member_count++;
-                strcpy(team->members[member_index], session->username);
-                team->member_ready[member_index] = 0;
-                session->team_id = team->team_id;
-                session->state = STATE_IN_TEAM;
-                session->role = ROLE_MEMBER;
-                invalidate_user_actions(session->username);
-                recompute_team_ready(team);
-                sync_team_sessions(team);
-                if (team->member_count >= MAX_MEMBERS_PER_TEAM) {
-                    invalidate_full_team_actions(team->team_id);
-                }
-                snapshot = *team;
-                changed_team = 1;
+                message = "Loi moi khong thuoc Lobby cua ban";
             }
+            if (status == STATUS_OK && accept) {
+                if (lobby->is_running || !session_is_free(session) ||
+                    strcmp(lobby->owner_username, session->username) == 0) {
+                    status = STATUS_CONFLICT;
+                    message = "Ban khong the tham gia team nay";
+                } else if (team->member_count >= MAX_MEMBERS_PER_TEAM) {
+                    status = STATUS_CONFLICT;
+                    message = "Doi da du thanh vien";
+                } else {
+                    int member_index = team->member_count++;
+                    strcpy(team->members[member_index], session->username);
+                    team->member_ready[member_index] = 0;
+                    session->team_id = team->team_id;
+                    session->state = STATE_IN_TEAM;
+                    session->role = ROLE_MEMBER;
+                    invalidate_user_actions(session->username);
+                    recompute_team_ready(team);
+                    sync_team_sessions(team);
+                    if (team->member_count >= MAX_MEMBERS_PER_TEAM) {
+                        invalidate_full_team_actions(team->team_id);
+                    }
+                    snapshot = *team;
+                    changed_team = 1;
+                    invite_accepted = 1;
+                }
+            }
+        }
+
+        if (invite_accepted) {
+            snprintf(result_message, sizeof(result_message),
+                     "%s accepted your invitation to team %s.",
+                     invitee, team_name);
+        } else if (!accept && status == STATUS_OK) {
+            snprintf(result_message, sizeof(result_message),
+                     "%s declined your invitation to team %s.",
+                     invitee, team_name);
+        } else {
+            snprintf(result_message, sizeof(result_message),
+                     "Your invitation to %s could not be accepted: %s",
+                     invitee, message);
         }
     }
     pthread_mutex_unlock(&g_game_state.state_mutex);
 
     if (status != STATUS_OK) {
         send_response(session, status, message, NULL);
-        return;
+    } else {
+        send_response(session, STATUS_OK, message, NULL);
     }
-    send_response(session, STATUS_OK, message, NULL);
+
+    if (notify_inviter) {
+        cJSON *event = cJSON_CreateObject();
+        cJSON_AddNumberToObject(event, "invite_id", invite_id);
+        cJSON_AddNumberToObject(event, "team_id", result_team_id);
+        cJSON_AddStringToObject(event, "team_name", team_name);
+        cJSON_AddStringToObject(event, "username", invitee);
+        cJSON_AddBoolToObject(event, "accepted", invite_accepted);
+        cJSON_AddStringToObject(event, "msg", result_message);
+        send_to_user(inviter, EVENT_TEAM_INVITE_RESULT, event);
+    }
+
+    if (status != STATUS_OK) return;
     if (changed_team) {
         broadcast_to_lobby(snapshot.lobby_id, EVENT_TEAM_UPDATE,
                            make_team_update(&snapshot, "MEMBER_JOINED"));

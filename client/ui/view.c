@@ -656,11 +656,21 @@ void view_on_message(cJSON *msg) {
             snprintf(g_view.incoming_requester, sizeof(g_view.incoming_requester),
                      "%s", json_string(payload, "username"));
             toast_locked("A player requested to join your team.", TOAST_INFO);
+        } else if (strcmp(event_item->valuestring, EVENT_JOIN_REQUEST_RESULT) == 0) {
+            const char *message = json_string(payload, "msg");
+            toast_locked(message[0] ? message : "Your team join request was resolved.",
+                         cJSON_IsTrue(cJSON_GetObjectItem(payload, "accepted"))
+                             ? TOAST_INFO : TOAST_ERROR);
         } else if (strcmp(event_item->valuestring, EVENT_TEAM_INVITE) == 0) {
             g_view.incoming_invite_id = json_int(payload, "invite_id", 0);
             snprintf(g_view.incoming_inviter, sizeof(g_view.incoming_inviter),
                      "%s", json_string(payload, "leader"));
             toast_locked("You received a team invitation.", TOAST_INFO);
+        } else if (strcmp(event_item->valuestring, EVENT_TEAM_INVITE_RESULT) == 0) {
+            const char *message = json_string(payload, "msg");
+            toast_locked(message[0] ? message : "Your team invitation was resolved.",
+                         cJSON_IsTrue(cJSON_GetObjectItem(payload, "accepted"))
+                             ? TOAST_INFO : TOAST_ERROR);
         } else {
             note_unwired_event(event_item->valuestring);
         }
@@ -726,6 +736,9 @@ void view_on_message(cJSON *msg) {
                 }
             }
             g_view.my_lobby_id = lobby_id;
+            if (strcmp(g_pending, CMD_CREATE_LOBBY) == 0) {
+                apply_team_locked(cJSON_GetObjectItem(data, "team"));
+            }
         }
     } else if (ok && strcmp(g_pending, CMD_LEAVE_LOBBY) == 0) {
         clear_current_lobby_locked();
