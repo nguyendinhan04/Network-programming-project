@@ -38,9 +38,9 @@ static int send_auth(const char *cmd, const char *username, const char *password
     cJSON_AddItemToObject(json, "data", data);
     cJSON_AddStringToObject(data, "username", username);
     cJSON_AddStringToObject(data, "password", password);
+    view_set_toast("Waiting for the server...", TOAST_INFO);
     client_send_command(json);
     cJSON_Delete(json);
-    view_set_toast("Waiting for the server...", TOAST_INFO);
     return 1;
 }
 
@@ -124,18 +124,19 @@ void ui_send_logout(void) {
 
     cJSON_AddStringToObject(json, "cmd", CMD_LOGOUT);
     cJSON_AddItemToObject(json, "data", data);
+    view_set_toast("Waiting for the server...", TOAST_INFO);
     client_send_command(json);
     cJSON_Delete(json);
-    view_set_toast("Waiting for the server...", TOAST_INFO);
 }
 
 void ui_list_lobbies(void) {
     send_request(CMD_LIST_LOBBIES, new_data());
 }
 
-void ui_create_lobby(const char *name) {
+void ui_create_lobby(const char *lobby_name, const char *team_name) {
     cJSON *data = new_data();
-    if (data && name) cJSON_AddStringToObject(data, "lobby_name", name);
+    if (data && lobby_name) cJSON_AddStringToObject(data, "lobby_name", lobby_name);
+    if (data && team_name) cJSON_AddStringToObject(data, "team_name", team_name);
     send_request(CMD_CREATE_LOBBY, data);
 }
 
@@ -163,6 +164,12 @@ void ui_request_join(int team_id) {
 
 void ui_approve_join(int request_id, int accept) {
     send_action_command(CMD_APPROVE_JOIN, "request_id", request_id, accept);
+}
+
+void ui_invite_player(const char *username) {
+    cJSON *data = new_data();
+    if (data && username) cJSON_AddStringToObject(data, "username", username);
+    send_request(CMD_INVITE_PLAYER, data);
 }
 
 void ui_respond_invite(int invite_id, int accept) {

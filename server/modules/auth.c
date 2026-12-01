@@ -74,6 +74,19 @@ void handle_login(ClientSession *session, cJSON *data) {
         return;
     }
 
+    // Xác thực tài khoản với Database trước khi kiểm tra session trùng lặp
+    int ok = db_verify_user(username, password);
+    if (ok == 0) {
+        log_event(LOG_WARNING, session->client_ip, username, "Dang nhap that bai: Sai ten dang nhap hoac mat khau");
+        send_response(session, STATUS_UNAUTHORIZED, "Sai ten dang nhap hoac mat khau", NULL);
+        return;
+    }
+    if (ok != 1) {
+        log_event(LOG_ERROR, session->client_ip, username, "Loi database khi xac thuc");
+        send_response(session, STATUS_ERROR, "Loi he thong database", NULL);
+        return;
+    }
+
     // NGĂN CHẶN ĐĂNG NHẬP TRÙNG LẶP (Single Sign-On Check)
     ClientSession *existing = session_find_by_username(username);
     if (existing != NULL) {

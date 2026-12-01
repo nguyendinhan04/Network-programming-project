@@ -44,11 +44,52 @@ static void assert_response(int fd, int expected_status) {
     cJSON_Delete(json);
 }
 
+static void assert_create_lobby_response(int fd, const char *expected_team_name) {
+    cJSON *json = read_json(fd);
+    cJSON *status = cJSON_GetObjectItem(json, "status");
+    cJSON *data = cJSON_GetObjectItem(json, "data");
+    cJSON *team = data ? cJSON_GetObjectItem(data, "team") : NULL;
+    cJSON *team_name = team ? cJSON_GetObjectItem(team, "team_name") : NULL;
+    cJSON *members = team ? cJSON_GetObjectItem(team, "members") : NULL;
+    cJSON *leader = cJSON_GetArrayItem(members, 0);
+    cJSON *role = leader ? cJSON_GetObjectItem(leader, "role") : NULL;
+    assert(status && status->valueint == STATUS_OK);
+    assert(team_name && cJSON_IsString(team_name));
+    assert(strcmp(team_name->valuestring, expected_team_name) == 0);
+    assert(role && cJSON_IsString(role));
+    assert(strcmp(role->valuestring, "LEADER") == 0);
+    cJSON_Delete(json);
+}
+
 static void assert_event(int fd, const char *expected_event) {
     cJSON *json = read_json(fd);
     cJSON *event = cJSON_GetObjectItem(json, "event");
     assert(event && cJSON_IsString(event));
     assert(strcmp(event->valuestring, expected_event) == 0);
+    cJSON_Delete(json);
+}
+
+static void assert_join_request_result(int fd, int expected_accepted) {
+    cJSON *json = read_json(fd);
+    cJSON *event = cJSON_GetObjectItem(json, "event");
+    cJSON *payload = cJSON_GetObjectItem(json, "payload");
+    cJSON *accepted = payload ? cJSON_GetObjectItem(payload, "accepted") : NULL;
+    assert(event && cJSON_IsString(event));
+    assert(strcmp(event->valuestring, EVENT_JOIN_REQUEST_RESULT) == 0);
+    assert(accepted && cJSON_IsBool(accepted));
+    assert(cJSON_IsTrue(accepted) == expected_accepted);
+    cJSON_Delete(json);
+}
+
+static void assert_team_invite_result(int fd, int expected_accepted) {
+    cJSON *json = read_json(fd);
+    cJSON *event = cJSON_GetObjectItem(json, "event");
+    cJSON *payload = cJSON_GetObjectItem(json, "payload");
+    cJSON *accepted = payload ? cJSON_GetObjectItem(payload, "accepted") : NULL;
+    assert(event && cJSON_IsString(event));
+    assert(strcmp(event->valuestring, EVENT_TEAM_INVITE_RESULT) == 0);
+    assert(accepted && cJSON_IsBool(accepted));
+    assert(cJSON_IsTrue(accepted) == expected_accepted);
     cJSON_Delete(json);
 }
 
@@ -115,11 +156,15 @@ int main(void) {
     TestClient bob = create_client("bob");
     TestClient charlie = create_client("charlie");
 
-    call_handler(handle_create_lobby, alice.session, "{\"lobby_name\":\"Alpha\"}");
-    assert_response(alice.peer_fd, STATUS_OK);
+    call_handler(handle_create_lobby, alice.session,
+                 "{\"lobby_name\":\"Alpha\",\"team_name\":\"Dragon\"}");
+    assert_create_lobby_response(alice.peer_fd, "Dragon");
     drain_lobby_updates(&alice, &bob, &charlie);
+    assert_event(alice.peer_fd, EVENT_TEAM_UPDATE);
     int lobby_id = alice.session->lobby_id;
     assert(lobby_id > 0);
+    assert(alice.session->team_id > 0);
+    assert(alice.session->role == ROLE_LEADER);
 
     char join_lobby_data[64];
     snprintf(join_lobby_data, sizeof(join_lobby_data), "{\"lobby_id\":%d}", lobby_id + 1);
@@ -135,10 +180,6 @@ int main(void) {
     assert_response(charlie.peer_fd, STATUS_OK);
     drain_lobby_updates(&alice, &bob, &charlie);
 
-    call_handler(handle_create_team, alice.session, "{\"team_name\":\"Dragon\"}");
-    assert_response(alice.peer_fd, STATUS_OK);
-    drain_team_updates(&alice, &bob, &charlie);
-    drain_lobby_updates(&alice, &bob, &charlie);
     assert(alice.session->state == STATE_IN_TEAM);
     assert(alice.session->role == ROLE_LEADER);
     assert(alice.session->team_id == 1);
@@ -159,6 +200,7 @@ int main(void) {
     call_handler(handle_approve_join, alice.session,
                  "{\"request_id\":1,\"accept\":true}");
     assert_response(alice.peer_fd, STATUS_OK);
+    assert_join_request_result(bob.peer_fd, 1);
     drain_team_updates(&alice, &bob, &charlie);
     assert(bob.session->team_id == alice.session->team_id);
     assert(g_game_state.teams[0].member_count == 2);
@@ -179,6 +221,7 @@ int main(void) {
     call_handler(handle_approve_join, alice.session,
                  "{\"request_id\":2,\"accept\":false}");
     assert_response(alice.peer_fd, STATUS_OK);
+    assert_join_request_result(charlie.peer_fd, 0);
     assert(charlie.session->team_id == -1);
 
     call_handler(handle_invite_player, alice.session, "{\"username\":\"charlie\"}");
@@ -187,6 +230,7 @@ int main(void) {
     call_handler(handle_respond_invite, charlie.session,
                  "{\"invite_id\":1,\"accept\":false}");
     assert_response(charlie.peer_fd, STATUS_OK);
+    assert_team_invite_result(alice.peer_fd, 0);
 
     call_handler(handle_invite_player, alice.session, "{\"username\":\"charlie\"}");
     assert_event(charlie.peer_fd, EVENT_TEAM_INVITE);
@@ -195,6 +239,7 @@ int main(void) {
     call_handler(handle_respond_invite, charlie.session,
                  "{\"invite_id\":2,\"accept\":true}");
     assert_response(charlie.peer_fd, STATUS_OK);
+    assert_team_invite_result(alice.peer_fd, 1);
     drain_team_updates(&alice, &bob, &charlie);
     assert(g_game_state.teams[0].member_count == 3);
 
@@ -241,18 +286,17 @@ int main(void) {
     assert(bob.session->team_id == -1);
     assert(g_game_state.lobby_count == 0);
 
-    call_handler(handle_create_lobby, alice.session, "{\"lobby_name\":\"Solo\"}");
-    assert_response(alice.peer_fd, STATUS_OK);
-    drain_lobby_updates(&alice, &bob, &charlie);
-    call_handler(handle_create_team, alice.session, "{\"team_name\":\"Private\"}");
-    assert_response(alice.peer_fd, STATUS_OK);
-    assert_event(alice.peer_fd, EVENT_TEAM_UPDATE);
+    call_handler(handle_create_lobby, alice.session,
+                 "{\"lobby_name\":\"Solo\",\"team_name\":\"Private\"}");
+    assert_create_lobby_response(alice.peer_fd, "Private");
     drain_lobby_updates(&alice, &bob, &charlie);
     int private_team_id = alice.session->team_id;
+    assert_event(alice.peer_fd, EVENT_TEAM_UPDATE);
 
     call_handler(handle_create_lobby, bob.session, "{\"lobby_name\":\"Other\"}");
-    assert_response(bob.peer_fd, STATUS_OK);
+    assert_create_lobby_response(bob.peer_fd, "bob");
     drain_lobby_updates(&alice, &bob, &charlie);
+    assert_event(bob.peer_fd, EVENT_TEAM_UPDATE);
     lobby_id = bob.session->lobby_id;
     snprintf(join_lobby_data, sizeof(join_lobby_data), "{\"lobby_id\":%d}", lobby_id);
     call_handler(handle_join_lobby, charlie.session, join_lobby_data);
@@ -264,7 +308,7 @@ int main(void) {
     cJSON *isolated_data = cJSON_GetObjectItem(isolated_list, "data");
     cJSON *isolated_teams = isolated_data ?
                             cJSON_GetObjectItem(isolated_data, "teams") : NULL;
-    assert(isolated_teams && cJSON_GetArraySize(isolated_teams) == 0);
+    assert(isolated_teams && cJSON_GetArraySize(isolated_teams) == 1);
     cJSON_Delete(isolated_list);
 
     char cross_lobby_request[64];
@@ -300,8 +344,9 @@ int main(void) {
 
     call_handler(handle_create_lobby, clients[0].session,
                  "{\"lobby_name\":\"Limit\"}");
-    assert_response(clients[0].peer_fd, STATUS_OK);
+    assert_create_lobby_response(clients[0].peer_fd, "alice");
     for (int i = 0; i < 9; ++i) assert_event(clients[i].peer_fd, EVENT_LOBBY_UPDATED);
+    assert_event(clients[0].peer_fd, EVENT_TEAM_UPDATE);
     lobby_id = clients[0].session->lobby_id;
     snprintf(join_lobby_data, sizeof(join_lobby_data), "{\"lobby_id\":%d}", lobby_id);
     for (int i = 1; i < 9; ++i) {
@@ -311,7 +356,7 @@ int main(void) {
             assert_event(clients[j].peer_fd, EVENT_LOBBY_UPDATED);
         }
     }
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 1; i < 8; ++i) {
         char team_data[64];
         snprintf(team_data, sizeof(team_data), "{\"team_name\":\"Team%d\"}", i);
         call_handler(handle_create_team, clients[i].session, team_data);

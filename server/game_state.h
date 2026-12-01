@@ -26,6 +26,7 @@ typedef struct {
     int  invite_id;
     int  team_id;
     char username[32];
+    char inviter[32];
     int  active;
 } TeamInvitation;
 

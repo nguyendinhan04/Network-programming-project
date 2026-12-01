@@ -23,7 +23,7 @@ static void print_help(void) {
     printf("  %slogin <user> <pass>%s      : Dang nhap vao he thong\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %slogout%s                   : Dang xuat khoi phien hien tai\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %slobby_list%s               : Xem danh sach Lobby\n", ANSI_YELLOW, ANSI_RESET);
-    printf("  %slobby_create <name>%s      : Tao Lobby va tro thanh chu Lobby\n", ANSI_YELLOW, ANSI_RESET);
+    printf("  %slobby_create <name> [team]%s: Tao Lobby va team\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %slobby_join <lobby_id>%s    : Tham gia Lobby\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %slobby_leave%s              : Roi Lobby\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %steam_create <name>%s       : Tao doi moi (tro thanh Leader)\n", ANSI_YELLOW, ANSI_RESET);
@@ -119,12 +119,13 @@ static void run_terminal(void) {
             cJSON_AddStringToObject(json, "cmd", CMD_LIST_LOBBIES);
         } else if (strcmp(cmd, "lobby_create") == 0) {
             if (tokens < 2) {
-                printf(ANSI_YELLOW "Cu phap: lobby_create <name>\n" ANSI_RESET);
+                printf(ANSI_YELLOW "Cu phap: lobby_create <lobby_name> [team_name]\n" ANSI_RESET);
                 cJSON_Delete(json);
                 continue;
             }
             cJSON_AddStringToObject(json, "cmd", CMD_CREATE_LOBBY);
             cJSON_AddStringToObject(data, "lobby_name", arg1);
+            if (tokens >= 3) cJSON_AddStringToObject(data, "team_name", arg2);
         } else if (strcmp(cmd, "lobby_join") == 0) {
             if (tokens < 2) {
                 printf(ANSI_YELLOW "Cu phap: lobby_join <lobby_id>\n" ANSI_RESET);
