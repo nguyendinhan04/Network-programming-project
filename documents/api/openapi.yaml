@@ -113,8 +113,12 @@ paths:
     $ref: './events.yaml#/paths/~1events~1LOBBY_UPDATED'
   /events/JOIN_REQUEST:
     $ref: './events.yaml#/paths/~1events~1JOIN_REQUEST'
+  /events/JOIN_REQUEST_RESULT:
+    $ref: './events.yaml#/paths/~1events~1JOIN_REQUEST_RESULT'
   /events/TEAM_INVITE:
     $ref: './events.yaml#/paths/~1events~1TEAM_INVITE'
+  /events/TEAM_INVITE_RESULT:
+    $ref: './events.yaml#/paths/~1events~1TEAM_INVITE_RESULT'
   /events/TEAM_UPDATE:
     $ref: './events.yaml#/paths/~1events~1TEAM_UPDATE'
 
