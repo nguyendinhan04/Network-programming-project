@@ -78,12 +78,12 @@ void handle_login(ClientSession *session, cJSON *data) {
     int ok = db_verify_user(username, password);
     if (ok == 0) {
         log_event(LOG_WARNING, session->client_ip, username, "Dang nhap that bai: Sai ten dang nhap hoac mat khau");
-        send_response(session, STATUS_UNAUTHORIZED, "Sai ten dang nhap hoac mat khau", NULL);
+        send_response(session, STATUS_UNAUTHORIZED, "Invalid username or password", NULL);
         return;
     }
     if (ok != 1) {
         log_event(LOG_ERROR, session->client_ip, username, "Loi database khi xac thuc");
-        send_response(session, STATUS_ERROR, "Loi he thong database", NULL);
+        send_response(session, STATUS_ERROR, "Database error", NULL);
         return;
     }
 
@@ -96,34 +96,24 @@ void handle_login(ClientSession *session, cJSON *data) {
         return;
     }
 
-    // Xác thực tài khoản với Database
-    int ok = db_verify_user(username, password);
-    if (ok == 1) {
-        // Cấp phát token UUID v4 cho phiên làm việc
-        session_generate_token(session->token);
-        strncpy(session->username, username, sizeof(session->username) - 1);
-        session->username[sizeof(session->username) - 1] = '\0';
-        session->state = STATE_LOBBY;
-        session->role = ROLE_MEMBER;
-        session->lobby_id = -1;
-        session->team_id = -1;
+    // Cấp phát token UUID v4 cho phiên làm việc
+    session_generate_token(session->token);
+    strncpy(session->username, username, sizeof(session->username) - 1);
+    session->username[sizeof(session->username) - 1] = '\0';
+    session->state = STATE_LOBBY;
+    session->role = ROLE_MEMBER;
+    session->lobby_id = -1;
+    session->team_id = -1;
 
-        log_event(LOG_INFO, session->client_ip, session->username,
-                  "Dang nhap thanh cong, cap token: %s", session->token);
+    log_event(LOG_INFO, session->client_ip, session->username,
+              "Dang nhap thanh cong, cap token: %s", session->token);
 
-        cJSON *res_data = cJSON_CreateObject();
-        cJSON_AddStringToObject(res_data, "token", session->token);
-        cJSON_AddStringToObject(res_data, "username", session->username);
-        cJSON_AddStringToObject(res_data, "role", "MEMBER");
+    cJSON *res_data = cJSON_CreateObject();
+    cJSON_AddStringToObject(res_data, "token", session->token);
+    cJSON_AddStringToObject(res_data, "username", session->username);
+    cJSON_AddStringToObject(res_data, "role", "MEMBER");
 
-        send_response(session, STATUS_OK, "Logged in successfully", res_data);
-    } else if (ok == 0) {
-        log_event(LOG_WARNING, session->client_ip, username, "Dang nhap that bai: Sai ten dang nhap hoac mat khau");
-        send_response(session, STATUS_UNAUTHORIZED, "Invalid username or password", NULL);
-    } else {
-        log_event(LOG_ERROR, session->client_ip, username, "Loi database khi xac thuc");
-        send_response(session, STATUS_ERROR, "Database error", NULL);
-    }
+    send_response(session, STATUS_OK, "Logged in successfully", res_data);
 }
 
 void handle_logout(ClientSession *session, cJSON *data) {
