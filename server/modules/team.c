@@ -8,6 +8,7 @@
 #include "../net_helpers.h"
 #include "../game_state.h"
 #include "../../common/protocol.h"
+#include <ctype.h>
 #include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -395,6 +396,40 @@ static int team_name_has_non_whitespace(const char *name) {
     return 0;
 }
 
+static int names_equal(const char *left, const char *right) {
+    if (!left || !right) return 0;
+    while (isspace((unsigned char)*left)) ++left;
+    while (isspace((unsigned char)*right)) ++right;
+
+    const char *left_end = left + strlen(left);
+    const char *right_end = right + strlen(right);
+    while (left_end > left && isspace((unsigned char)left_end[-1])) --left_end;
+    while (right_end > right && isspace((unsigned char)right_end[-1])) --right_end;
+
+    size_t left_len = (size_t)(left_end - left);
+    size_t right_len = (size_t)(right_end - right);
+    if (left_len != right_len) return 0;
+    for (size_t i = 0; i < left_len; ++i) {
+        if (tolower((unsigned char)left[i]) !=
+            tolower((unsigned char)right[i])) return 0;
+    }
+    return 1;
+}
+
+static int lobby_name_exists(const char *name) {
+    for (int i = 0; i < g_game_state.lobby_count; ++i) {
+        if (names_equal(g_game_state.lobbies[i].lobby_name, name)) return 1;
+    }
+    return 0;
+}
+
+static int team_name_exists(const char *name) {
+    for (int i = 0; i < g_game_state.team_count; ++i) {
+        if (names_equal(g_game_state.teams[i].team_name, name)) return 1;
+    }
+    return 0;
+}
+
 void handle_list_lobbies(ClientSession *session, cJSON *data) {
     (void)data;
     if (!session) return;
@@ -458,6 +493,12 @@ void handle_create_lobby(ClientSession *session, cJSON *data) {
         session->state != STATE_LOBBY) {
         status = STATUS_CONFLICT;
         message = "Ban da o trong Lobby hoac team";
+    } else if (lobby_name_exists(name)) {
+        status = STATUS_CONFLICT;
+        message = "Ten Lobby da ton tai";
+    } else if (team_name_exists(team_name)) {
+        status = STATUS_CONFLICT;
+        message = "Ten team da ton tai";
     } else if (!reserve_lobbies(g_game_state.lobby_count + 1) ||
                !reserve_teams(g_game_state.team_count + 1)) {
         status = STATUS_ERROR;
@@ -772,6 +813,9 @@ void handle_create_team(ClientSession *session, cJSON *data) {
     if (!lobby) {
         status = STATUS_CONFLICT;
         message = "Ban chua o trong Lobby";
+    } else if (team_name_exists(name)) {
+        status = STATUS_CONFLICT;
+        message = "Ten team da ton tai";
     } else if (lobby->is_running) {
         status = STATUS_CONFLICT;
         message = "Tran dau da bat dau";

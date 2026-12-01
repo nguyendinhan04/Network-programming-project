@@ -166,6 +166,16 @@ int main(void) {
     assert(alice.session->team_id > 0);
     assert(alice.session->role == ROLE_LEADER);
 
+    call_handler(handle_create_lobby, charlie.session,
+                 "{\"lobby_name\":\" alpha \",\"team_name\":\"Unique team\"}");
+    assert_response(charlie.peer_fd, STATUS_CONFLICT);
+    assert(charlie.session->lobby_id == -1);
+
+    call_handler(handle_create_lobby, charlie.session,
+                 "{\"lobby_name\":\"Beta\",\"team_name\":\" dragon \"}");
+    assert_response(charlie.peer_fd, STATUS_CONFLICT);
+    assert(charlie.session->lobby_id == -1);
+
     char join_lobby_data[64];
     snprintf(join_lobby_data, sizeof(join_lobby_data), "{\"lobby_id\":%d}", lobby_id + 1);
     call_handler(handle_join_lobby, bob.session, join_lobby_data);
@@ -179,6 +189,11 @@ int main(void) {
     call_handler(handle_join_lobby, charlie.session, join_lobby_data);
     assert_response(charlie.peer_fd, STATUS_OK);
     drain_lobby_updates(&alice, &bob, &charlie);
+
+    call_handler(handle_create_team, bob.session,
+                 "{\"team_name\":\" dragon \"}");
+    assert_response(bob.peer_fd, STATUS_CONFLICT);
+    assert(bob.session->team_id == -1);
 
     assert(alice.session->state == STATE_IN_TEAM);
     assert(alice.session->role == ROLE_LEADER);

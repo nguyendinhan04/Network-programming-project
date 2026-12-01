@@ -74,6 +74,8 @@ paths:
           description: Tên Lobby không hợp lệ
         '401':
           description: Token thiếu hoặc không hợp lệ
+        '409':
+          description: Tên Lobby hoặc tên team đã tồn tại
 
   /cmd/JOIN_LOBBY:
     post:
@@ -170,7 +172,7 @@ paths:
         '401':
           description: Token thiếu hoặc không hợp lệ
         '409':
-          description: Người chơi đã thuộc team, Lobby đủ 8 team hoặc trận đã bắt đầu
+          description: Tên team đã tồn tại, người chơi đã thuộc team, Lobby đủ 8 team hoặc trận đã bắt đầu
 
   /cmd/DISBAND_TEAM:
     post:
