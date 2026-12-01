@@ -6,6 +6,7 @@
 #include "ui.h"
 #include "../net_client.h"
 #include "../../common/cJSON.h"
+#include "../../common/member4_radar.h"
 
 static int send_auth(const char *cmd, const char *username, const char *password) {
     if (!client_is_connected()) {
@@ -222,6 +223,40 @@ void ui_buy_item(const char *item) {
     send_request(CMD_BUY_ITEM, data);
 }
 
+int ui_get_castles(void) {
+    return send_request(CMD_GET_CASTLE_INFO, new_data());
+}
+
+void ui_castle_item(const CastleView *castle, const char *item, bool equip) {
+    cJSON *data = new_data();
+    if (!data) return;
+    cJSON_AddNumberToObject(data, "castle_id", castle->castle_id);
+    cJSON_AddNumberToObject(data, "expected_revision", (double)castle->revision);
+    cJSON_AddStringToObject(data, "item", item);
+    send_request(equip ? CMD_EQUIP_DEFENSE : CMD_ATTACK_CASTLE, data);
+}
+
+static cJSON *castle_question_data(int castle_id) {
+    cJSON *data = new_data();
+    if (data) {
+        cJSON_AddStringToObject(data, "scope", MEMBER4_CASTLE_SCOPE);
+        cJSON_AddNumberToObject(data, "castle_id", castle_id);
+    }
+    return data;
+}
+
+void ui_get_castle_question(int castle_id) {
+    send_request(CMD_GET_QUESTION, castle_question_data(castle_id));
+}
+
+void ui_submit_castle_answer(int castle_id, const char *question_id, int answer) {
+    cJSON *data = castle_question_data(castle_id);
+    if (!data) return;
+    cJSON_AddStringToObject(data, "question_id", question_id);
+    cJSON_AddNumberToObject(data, "answer", answer);
+    send_request(CMD_SUBMIT_ANSWER, data);
+}
+
 static void draw_toast(const ClientView *view) {
     if (!view->toast[0]) return;
 
@@ -251,13 +286,19 @@ void ui_run(void) {
 
     ScreenId shown = SCREEN_LOGIN;
     int resources_fetched = 0;
+    int castles_fetched = 0;
+    time_t fetched_match = 0;
     while (!WindowShouldClose()) {
         view_observe_link(client_is_connected());
 
         ClientView snap;
         view_copy(&snap);
 
-        if (!snap.lobby_is_running) resources_fetched = 0;
+        if (!snap.lobby_is_running || fetched_match != snap.match_start) {
+            resources_fetched = 0;
+            castles_fetched = 0;
+            fetched_match = snap.match_start;
+        }
 
         if (snap.screen != shown) {
             if (snap.screen == SCREEN_LOGIN) screen_login_on_enter();
@@ -269,12 +310,12 @@ void ui_run(void) {
             shown = snap.screen;
         }
 
-        /* One GET_RESOURCES per running match. The reply has no command
-           name, so this waits until no other request is outstanding. */
+        /* Replies carry no command name. Fetch the initial snapshots in order. */
         if (shown == SCREEN_GAME && snap.lobby_is_running && snap.logged_in &&
-            snap.link_up && !snap.match_over && !resources_fetched &&
+            snap.link_up && !snap.match_over &&
             snap.pending[0] == '\0') {
-            if (ui_get_resources()) resources_fetched = 1;
+            if (!resources_fetched) resources_fetched = ui_get_resources();
+            else if (!castles_fetched) castles_fetched = ui_get_castles();
         }
 
         BeginDrawing();

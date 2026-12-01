@@ -26,6 +26,7 @@
 #include "db_manager.h"
 #include "modules/economy.h"   /* ticker_thread_func */
 #include "modules/team.h"
+#include "modules/combat_data.h"
 
 // ---------------------------------------------------------------------------
 // Global Singleton State (khai báo extern trong game_state.h)
@@ -57,6 +58,12 @@ int main(int argc, char *argv[]) {
             fprintf(stderr, "Port khong hop le. Vui long chon port trong khoang 1024 - 65535.\n");
             return 1;
         }
+    }
+
+    if (!member4_load_questions(MEMBER4_QUESTION_FILE)) {
+        fprintf(stderr, "Cannot start: invalid or missing castle questions in %s.\n",
+                MEMBER4_QUESTION_FILE);
+        return EXIT_FAILURE;
     }
 
     // Bắt tín hiệu Ctrl+C để giải phóng tài nguyên an toàn

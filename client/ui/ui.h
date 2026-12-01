@@ -33,6 +33,10 @@ int  ui_get_resources(void);
 void ui_get_question(int site_id, const char *resource);
 void ui_submit_answer(const char *question_id, int answer);
 void ui_buy_item(const char *item);
+int  ui_get_castles(void);
+void ui_castle_item(const CastleView *castle, const char *item, bool equip);
+void ui_get_castle_question(int castle_id);
+void ui_submit_castle_answer(int castle_id, const char *question_id, int answer);
 
 void screen_login_on_enter(void);
 void screen_login(const ClientView *view);

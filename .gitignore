@@ -23,3 +23,11 @@ bin/
 
 # macOS
 .DS_Store
+
+# Local TV4 documentation
+/doc/
+
+# Local TV4 verification tools
+/tests/member4/
+/Makefile.member4
+/client/member4/radar.c

@@ -10,6 +10,7 @@
 
 #include "../../common/cJSON.h"
 #include "../../common/protocol.h"
+#include <stdint.h>
 #include <time.h>
 
 #define TOAST_INFO     0
@@ -54,9 +55,16 @@ typedef struct {
 
 typedef struct {
     int  castle_id;
-    int  owner_team_id;     /* -1 until a castle payload is applied */
+    int  owner_team_id;
     int  def_total;
     char owner_name[32];
+    uint64_t revision;     /* zero until a snapshot arrives */
+    int question_open;
+    int layer_count;
+    struct {
+        char item[32];
+        int defense;
+    } layers[MAX_DEF_LAYERS];
 } CastleView;
 
 /* Match totals. Separate from lobby TeamRow so a resource push cannot wipe ready state. */
@@ -131,6 +139,7 @@ typedef struct {
 
     int  question_known;
     int  question_site;
+    int  question_castle;
     char question_id[40];
     char question_prompt[256];
     char question_choices[4][96];
@@ -143,7 +152,6 @@ typedef struct {
     int      mines_known;
 
     CastleView castles[CASTLE_COUNT];
-    int        castles_known;
 } ClientView;
 
 void view_init(void);
@@ -168,7 +176,7 @@ void view_end_command(void);
 
 /*
  * Receiver-thread entry. `msg` is borrowed and must not be freed here.
- * Does not draw. Applies auth, lobby, team, and in-game economy messages.
+ * Does not draw. Applies auth, lobby, team, and match messages.
  */
 void view_on_message(cJSON *msg);
 

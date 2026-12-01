@@ -5,6 +5,7 @@
 // =============================================================================
 
 #include "view.h"
+#include "../../common/member4_radar.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
@@ -65,6 +66,15 @@ static int item_index(const char *name) {
     return -1;
 }
 
+static void clear_question_locked(void) {
+    g_view.question_known = 0;
+    g_view.question_site = 0;
+    g_view.question_castle = 0;
+    g_view.question_count = 0;
+    g_view.question_id[0] = '\0';
+    g_view.question_prompt[0] = '\0';
+}
+
 static void reset_match_state_locked(void) {
     g_view.wood = 0;
     g_view.stone = 0;
@@ -90,19 +100,51 @@ static void reset_match_state_locked(void) {
         memset(&g_view.mines[i], 0, sizeof(g_view.mines[i]));
         g_view.mines[i].site_id = i + 1;
     }
-    g_view.question_known = 0;
-    g_view.question_site = 0;
-    g_view.question_count = 0;
-    g_view.question_id[0] = '\0';
-    g_view.question_prompt[0] = '\0';
+    memset(g_view.castles, 0, sizeof(g_view.castles));
+    clear_question_locked();
 }
 
-static void clear_question_locked(void) {
-    g_view.question_known = 0;
-    g_view.question_site = 0;
-    g_view.question_count = 0;
-    g_view.question_id[0] = '\0';
-    g_view.question_prompt[0] = '\0';
+static int current_castle_question(const CastleView *castle, const char *question_id) {
+    char expected[MEMBER4_QUESTION_ID_CAPACITY];
+    member4_question_id(expected, castle->castle_id, castle->revision);
+    return castle->question_open && castle->owner_team_id != g_view.my_team_id &&
+           strcmp(question_id, expected) == 0;
+}
+
+static void apply_castle_locked(const cJSON *data) {
+    int id = json_int(data, "castle_id", 0);
+    double revision = cJSON_GetNumberValue(cJSON_GetObjectItem(data, "revision"));
+    const cJSON *layers = cJSON_GetObjectItem(data, "def_layers");
+    int count = cJSON_GetArraySize(layers);
+    if (id < 1 || id > CASTLE_COUNT || !(revision >= 1 && revision <= MEMBER4_MAX_REVISION) ||
+        !cJSON_IsArray(layers) || count > MAX_DEF_LAYERS) return;
+
+    CastleView *castle = &g_view.castles[id - 1];
+    if (revision < (double)castle->revision) return;
+    *castle = (CastleView){
+        .castle_id = id,
+        .owner_team_id = json_int(data, "owner_team_id", -1),
+        .def_total = json_int(data, "def_total", 0),
+        .revision = (uint64_t)revision,
+        .question_open = cJSON_IsTrue(cJSON_GetObjectItem(data, "question_open")),
+        .layer_count = count
+    };
+    snprintf(castle->owner_name, sizeof(castle->owner_name), "%s", json_string(data, "owner_name"));
+    for (int i = 0; i < count; i++) {
+        const cJSON *layer = cJSON_GetArrayItem(layers, i);
+        snprintf(castle->layers[i].item, sizeof(castle->layers[i].item), "%s", json_string(layer, "item"));
+        castle->layers[i].defense = json_int(layer, "def", 0);
+    }
+    if (g_view.question_castle == id && !current_castle_question(castle, g_view.question_id)) {
+        clear_question_locked();
+    }
+}
+
+static void apply_castle_mutation_locked(const cJSON *data) {
+    apply_castle_locked(cJSON_GetObjectItem(data, "castle"));
+    int item = item_index(json_string(data, "item"));
+    int remaining = json_int(data, "stock_remaining", -1);
+    if (item >= 0 && remaining >= 0) g_view.stock[item] = remaining;
 }
 
 static void note_match_start_locked(const cJSON *payload) {
@@ -300,7 +342,15 @@ static void apply_match_result_locked(const cJSON *payload) {
 
 static void apply_question_locked(const cJSON *data) {
     if (!data) return;
-    g_view.question_site = json_int(data, "site_id", 0);
+    int castle = 0;
+    if (strcmp(json_string(data, "scope"), MEMBER4_CASTLE_SCOPE) == 0) {
+        castle = json_int(data, "castle_id", 0);
+        if (castle < 1 || castle > CASTLE_COUNT) return;
+        const CastleView *snapshot = &g_view.castles[castle - 1];
+        if (snapshot->revision && !current_castle_question(snapshot, json_string(data, "question_id"))) return;
+    }
+    g_view.question_site = castle ? 0 : json_int(data, "site_id", 0);
+    g_view.question_castle = castle;
     snprintf(g_view.question_id, sizeof(g_view.question_id), "%s",
              json_string(data, "question_id"));
     snprintf(g_view.question_prompt, sizeof(g_view.question_prompt), "%s",
@@ -324,6 +374,12 @@ static void apply_question_locked(const cJSON *data) {
 
 static void apply_answer_locked(const cJSON *data) {
     if (!data) return;
+    /* Castle replies use a boolean and keep the same question on a wrong answer. */
+    const cJSON *captured = cJSON_GetObjectItem(data, "captured");
+    if (cJSON_IsBool(captured)) {
+        if (cJSON_IsTrue(captured)) apply_castle_locked(cJSON_GetObjectItem(data, "castle"));
+        return;
+    }
     int site = json_int(data, "site_id", 0);
     if (site >= 1 && site <= MINE_COUNT) {
         MineView *mine = &g_view.mines[site - 1];
@@ -375,6 +431,7 @@ static void clear_current_lobby_locked(void) {
     g_view.lobby_owner[0] = '\0';
     g_view.lobby_is_running = 0;
     reset_team_state_locked();
+    reset_match_state_locked();
 }
 
 static void apply_lobby_locked(const cJSON *payload) {
@@ -538,10 +595,6 @@ void view_init(void) {
     for (int i = 0; i < MINE_COUNT; i++) {
         g_view.mines[i].site_id = i + 1;
     }
-    for (int i = 0; i < CASTLE_COUNT; i++) {
-        g_view.castles[i].castle_id = i + 1;
-        g_view.castles[i].owner_team_id = -1;
-    }
     g_pending[0] = '\0';
     pthread_mutex_unlock(&g_mu);
 }
@@ -648,6 +701,9 @@ void view_on_message(cJSON *msg) {
         } else if (strcmp(event_item->valuestring, EVENT_MINE_UPDATE) == 0) {
             apply_mine_object_locked(payload);
             g_view.mines_known = 1;
+        } else if (strcmp(event_item->valuestring, MEMBER4_EVENT_CASTLE_UPDATED) == 0 ||
+                   strcmp(event_item->valuestring, EVENT_CASTLE_OCCUPIED) == 0) {
+            apply_castle_locked(cJSON_GetObjectItem(payload, "castle"));
         } else if (strcmp(event_item->valuestring, EVENT_MATCH_RESULT) == 0) {
             apply_match_result_locked(payload);
             toast_locked("Match finished. Standings stay on screen until you go back.", TOAST_INFO);
@@ -767,6 +823,14 @@ void view_on_message(cJSON *msg) {
         g_view.screen = SCREEN_GAME;
     } else if (ok && strcmp(g_pending, CMD_GET_RESOURCES) == 0) {
         apply_resources_snapshot_locked(data);
+    } else if (ok && strcmp(g_pending, CMD_GET_CASTLE_INFO) == 0) {
+        const cJSON *castle = NULL;
+        cJSON_ArrayForEach(castle, cJSON_GetObjectItem(data, "castles")) {
+            apply_castle_locked(castle);
+        }
+    } else if (ok && (strcmp(g_pending, CMD_EQUIP_DEFENSE) == 0 ||
+                      strcmp(g_pending, CMD_ATTACK_CASTLE) == 0)) {
+        apply_castle_mutation_locked(data);
     } else if (ok && strcmp(g_pending, CMD_GET_QUESTION) == 0) {
         apply_question_locked(data);
     } else if (ok && strcmp(g_pending, CMD_SUBMIT_ANSWER) == 0) {
@@ -774,6 +838,12 @@ void view_on_message(cJSON *msg) {
     } else if (ok && strcmp(g_pending, CMD_BUY_ITEM) == 0) {
         apply_purchase_locked(data);
     } else if (!ok && data) {
+        if (g_view.question_castle &&
+            (strcmp(g_pending, CMD_SUBMIT_ANSWER) == 0 || strcmp(g_pending, CMD_GET_QUESTION) == 0) &&
+            (code == MEMBER4_STATUS_STALE || code == MEMBER4_STATUS_ALREADY_CAPTURED ||
+             code == MEMBER4_STATUS_WALL_STATE || code == MEMBER4_STATUS_CASTLE_PERMISSION)) {
+            clear_question_locked();
+        }
         cJSON *error = cJSON_GetObjectItem(msg, "error");
         if (error && cJSON_IsString(error) &&
             strcmp(error->valuestring, ERR_MINE_LOCKED) == 0) {

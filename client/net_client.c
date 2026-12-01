@@ -167,7 +167,8 @@ void *client_receiver_thread(void *arg) {
                     strcpy(s_auth_token, token_item->valuestring);
                     pthread_mutex_unlock(&s_token_mutex);
                 } else if (msg_item && cJSON_IsString(msg_item) &&
-                           strcmp(msg_item->valuestring, "Dang xuat thanh cong") == 0) {
+                           (strcmp(msg_item->valuestring, "Logged out successfully") == 0 ||
+                            strcmp(msg_item->valuestring, "Dang xuat thanh cong") == 0)) {
                     pthread_mutex_lock(&s_token_mutex);
                     s_auth_token[0] = '\0';
                     pthread_mutex_unlock(&s_token_mutex);
@@ -189,23 +190,6 @@ void *client_receiver_thread(void *arg) {
             } else if (status_item && cJSON_IsNumber(status_item)) {
                 int status = status_item->valueint;
                 const char *msg = (msg_item && cJSON_IsString(msg_item)) ? msg_item->valuestring : "";
-                cJSON *response_data = cJSON_GetObjectItem(resp, "data");
-                cJSON *token_item = response_data ?
-                                    cJSON_GetObjectItem(response_data, "token") : NULL;
-
-                if (status >= 200 && status < 300 &&
-                    token_item && cJSON_IsString(token_item) &&
-                    strlen(token_item->valuestring) < sizeof(s_auth_token)) {
-                    pthread_mutex_lock(&s_token_mutex);
-                    strcpy(s_auth_token, token_item->valuestring);
-                    pthread_mutex_unlock(&s_token_mutex);
-                } else if (status >= 200 && status < 300 &&
-                           strcmp(msg, "Dang xuat thanh cong") == 0) {
-                    pthread_mutex_lock(&s_token_mutex);
-                    s_auth_token[0] = '\0';
-                    pthread_mutex_unlock(&s_token_mutex);
-                }
-
                 char status_buf[512];
                 if (status >= 200 && status < 300) {
                     snprintf(status_buf, sizeof(status_buf), "%s[SUCCESS %d]%s %s",
