@@ -37,9 +37,9 @@ static int send_auth(const char *cmd, const char *username, const char *password
     cJSON_AddItemToObject(json, "data", data);
     cJSON_AddStringToObject(data, "username", username);
     cJSON_AddStringToObject(data, "password", password);
+    view_set_toast("Waiting for the server...", TOAST_INFO);
     client_send_command(json);
     cJSON_Delete(json);
-    view_set_toast("Waiting for the server...", TOAST_INFO);
     return 1;
 }
 
@@ -65,9 +65,9 @@ static int send_request(const char *cmd, cJSON *data) {
     }
     cJSON_AddStringToObject(request, "cmd", cmd);
     cJSON_AddItemToObject(request, "data", data);
+    view_set_toast("Waiting for the server...", TOAST_INFO);
     client_send_command(request);
     cJSON_Delete(request);
-    view_set_toast("Waiting for the server...", TOAST_INFO);
     return 1;
 }
 
@@ -123,9 +123,9 @@ void ui_send_logout(void) {
 
     cJSON_AddStringToObject(json, "cmd", CMD_LOGOUT);
     cJSON_AddItemToObject(json, "data", data);
+    view_set_toast("Waiting for the server...", TOAST_INFO);
     client_send_command(json);
     cJSON_Delete(json);
-    view_set_toast("Waiting for the server...", TOAST_INFO);
 }
 
 void ui_list_lobbies(void) {
