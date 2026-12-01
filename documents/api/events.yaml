@@ -152,6 +152,46 @@ paths:
                         type: string
                         example: "bob"
 
+  /events/JOIN_REQUEST_RESULT:
+    get:
+      tags:
+        - Server Push Events
+      summary: Kết quả yêu cầu gia nhập team
+      description: Server gửi riêng cho người gửi REQUEST_JOIN khi leader chấp nhận hoặc từ chối yêu cầu.
+      operationId: eventJoinRequestResult
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: Payload kết quả yêu cầu tham gia
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [event, payload]
+                properties:
+                  event:
+                    type: string
+                    const: JOIN_REQUEST_RESULT
+                  payload:
+                    type: object
+                    required: [request_id, team_id, team_name, accepted, msg]
+                    properties:
+                      request_id:
+                        type: integer
+                        example: 27
+                      team_id:
+                        type: integer
+                        example: 12
+                      team_name:
+                        type: string
+                        example: "Phoenix"
+                      accepted:
+                        type: boolean
+                        example: false
+                      msg:
+                        type: string
+                        example: "Your request to join the team was declined by the team leader."
+
   /events/TEAM_INVITE:
     get:
       tags:
@@ -188,6 +228,49 @@ paths:
                       leader:
                         type: string
                         example: "alice"
+
+  /events/TEAM_INVITE_RESULT:
+    get:
+      tags:
+        - Server Push Events
+      summary: Kết quả lời mời vào team
+      description: Server gửi riêng cho leader khi người được mời chấp nhận hoặc từ chối lời mời.
+      operationId: eventTeamInviteResult
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: Payload kết quả lời mời
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [event, payload]
+                properties:
+                  event:
+                    type: string
+                    const: TEAM_INVITE_RESULT
+                  payload:
+                    type: object
+                    required: [invite_id, team_id, team_name, username, accepted, msg]
+                    properties:
+                      invite_id:
+                        type: integer
+                        example: 31
+                      team_id:
+                        type: integer
+                        example: 12
+                      team_name:
+                        type: string
+                        example: "Phoenix"
+                      username:
+                        type: string
+                        example: "bob"
+                      accepted:
+                        type: boolean
+                        example: false
+                      msg:
+                        type: string
+                        example: "bob declined your invitation to team Phoenix."
 
   /events/TEAM_UPDATE:
     get:
