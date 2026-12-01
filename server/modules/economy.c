@@ -794,6 +794,31 @@ void handle_submit_answer(ClientSession *session, cJSON *data) {
     if (event) broadcast_to_team(team_id, EVENT_MINE_UPDATE, event);
 }
 
+/* Caller holds state_mutex. Shared team inventory + resources snapshot. */
+static cJSON *team_stock_event(const Team *team, const char *actor, const char *item) {
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return NULL;
+    cJSON_AddNumberToObject(o, "team_id", team->team_id);
+    cJSON_AddStringToObject(o, "actor", actor ? actor : "");
+    cJSON_AddStringToObject(o, "item", item ? item : "");
+    cJSON *stock = cJSON_CreateObject();
+    for (int i = 0; i < ITEM_COUNT; i++) {
+        cJSON_AddNumberToObject(stock, ITEM_PRICES[i].name, team->stock[i]);
+    }
+    cJSON_AddItemToObject(o, "stock", stock);
+    cJSON *res = resources_json(&team->resources);
+    if (res) cJSON_AddItemToObject(o, "resources", res);
+    return o;
+}
+
+void economy_broadcast_team_stock(int team_id, const char *actor, const char *item) {
+    pthread_mutex_lock(&g_game_state.state_mutex);
+    Team *team = find_team(team_id);
+    cJSON *event = team ? team_stock_event(team, actor, item) : NULL;
+    pthread_mutex_unlock(&g_game_state.state_mutex);
+    if (event) broadcast_to_team(team_id, EVENT_TEAM_STOCK, event);
+}
+
 void handle_buy_item(ClientSession *session, cJSON *data) {
     if (!session) return;
     if (!data) {
@@ -843,11 +868,15 @@ void handle_buy_item(ClientSession *session, cJSON *data) {
         cJSON *res = resources_json(&team->resources);
         if (res) cJSON_AddItemToObject(payload, "resources", res);
     }
+    /* Inventory belongs to the team: tell every teammate, not only the buyer. */
+    cJSON *event = team_stock_event(team, session->username, price->name);
+    int team_id = session->team_id;
     pthread_mutex_unlock(&g_game_state.state_mutex);
 
     log_event(LOG_ACTION, session->client_ip, session->username,
               "BUY_ITEM %s", price->name);
     send_response(session, STATUS_OK, "Purchase complete.", payload);
+    if (event) broadcast_to_team(team_id, EVENT_TEAM_STOCK, event);
 }
 
 void handle_get_resources(ClientSession *session, cJSON *data) {
