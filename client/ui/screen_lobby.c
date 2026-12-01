@@ -9,6 +9,7 @@
 
 static char g_lobby_name[32];
 static char g_team_name[32];
+static char g_invite_username[32];
 static int g_selected_lobby_id = -1;
 static int g_selected_team_id = -1;
 static int g_focused_input;
@@ -16,12 +17,14 @@ static int g_focused_input;
 enum {
     INPUT_NONE,
     INPUT_LOBBY_NAME,
-    INPUT_TEAM_NAME
+    INPUT_TEAM_NAME,
+    INPUT_INVITE_USERNAME
 };
 
 void screen_lobby_reset(void) {
     g_lobby_name[0] = '\0';
     g_team_name[0] = '\0';
+    g_invite_username[0] = '\0';
     g_selected_lobby_id = -1;
     g_selected_team_id = -1;
     g_focused_input = INPUT_NONE;
@@ -30,10 +33,13 @@ void screen_lobby_reset(void) {
 void screen_lobby(const ClientView *view) {
     int idle = view->pending[0] == '\0';
     int online = view->logged_in && view->link_up && idle;
+    int invite_enabled = online && view->my_team_id >= 0 &&
+                         view->my_team_leader && !view->lobby_is_running;
     Rectangle lobby_name_box = { 536, 210, 400, 34 };
     Rectangle team_name_box = { 536, 372, 400, 34 };
+    Rectangle invite_username_box = { 536, 596, 400, 34 };
     int lobby_name_enabled = online;
-    int team_name_enabled = online && view->my_lobby_id >= 0;
+    int team_name_enabled = online;
 
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         Vector2 mouse = GetMousePosition();
@@ -42,6 +48,9 @@ void screen_lobby(const ClientView *view) {
         } else if (team_name_enabled &&
                    CheckCollisionPointRec(mouse, team_name_box)) {
             g_focused_input = INPUT_TEAM_NAME;
+        } else if (invite_enabled &&
+                   CheckCollisionPointRec(mouse, invite_username_box)) {
+            g_focused_input = INPUT_INVITE_USERNAME;
         } else {
             g_focused_input = INPUT_NONE;
         }
@@ -142,8 +151,9 @@ void screen_lobby(const ClientView *view) {
                lobby_name_enabled, g_focused_input == INPUT_LOBBY_NAME,
                false, "lobby name");
     if (ui_button((Rectangle){ 948, 210, 140, 34 }, "Create lobby",
-                  online && view->my_lobby_id < 0, false)) {
-        ui_create_lobby(g_lobby_name);
+                  online && view->my_lobby_id < 0 && g_lobby_name[0] != '\0' &&
+                  g_team_name[0] != '\0', false)) {
+        ui_create_lobby(g_lobby_name, g_team_name);
     }
     if (ui_button((Rectangle){ 1098, 210, 130, 34 }, "Join selected",
                   online && view->my_lobby_id < 0 &&
@@ -161,8 +171,8 @@ void screen_lobby(const ClientView *view) {
                team_name_enabled, g_focused_input == INPUT_TEAM_NAME,
                false, "team name");
     if (ui_button((Rectangle){ 948, 372, 180, 34 }, "Create team",
-                  online && view->my_lobby_id >= 0 && view->my_team_id < 0,
-                  false)) {
+                  online && view->my_lobby_id >= 0 && view->my_team_id < 0 &&
+                  g_team_name[0] != '\0', false)) {
         ui_create_team(g_team_name);
     }
 
@@ -226,6 +236,19 @@ void screen_lobby(const ClientView *view) {
         if (ui_button((Rectangle){ 964, 538, 130, 32 }, "Decline",
                       online && view->my_team_id < 0, false)) {
             ui_respond_invite(view->incoming_invite_id, 0);
+        }
+    }
+    if (view->my_team_leader) {
+        ui_text(536, 576, 15, UI_MUTED, "Invite player in this lobby");
+        ui_textbox(invite_username_box, g_invite_username,
+                   (int)sizeof(g_invite_username), invite_enabled,
+                   g_focused_input == INPUT_INVITE_USERNAME, false,
+                   "player username");
+        if (ui_button((Rectangle){ 948, 596, 180, 34 }, "Send invite",
+                      invite_enabled && g_invite_username[0] != '\0', false)) {
+            ui_invite_player(g_invite_username);
+            g_invite_username[0] = '\0';
+            g_focused_input = INPUT_NONE;
         }
     }
 
