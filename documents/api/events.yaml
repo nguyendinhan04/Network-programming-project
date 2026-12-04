@@ -157,7 +157,7 @@ paths:
       tags:
         - Server Push Events
       summary: Kết quả yêu cầu gia nhập team
-      description: Server gửi riêng cho người gửi REQUEST_JOIN khi leader chấp nhận hoặc từ chối yêu cầu.
+      description: Server gửi riêng cho người gửi REQUEST_JOIN khi leader chấp nhận hoặc từ chối yêu cầu, hoặc khi yêu cầu bị hủy do người gửi rời Lobby hay team mục tiêu bị xóa.
       operationId: eventJoinRequestResult
       x-implementation-status: implemented
       responses:
@@ -188,9 +188,52 @@ paths:
                       accepted:
                         type: boolean
                         example: false
+                      cancelled:
+                        type: boolean
+                        description: Có mặt và true khi yêu cầu bị hủy thay vì được leader quyết định.
                       msg:
                         type: string
                         example: "Your request to join the team was declined by the team leader."
+
+  /events/JOIN_REQUEST_CANCELLED:
+    get:
+      tags:
+        - Server Push Events
+      summary: Yêu cầu gia nhập team bị hủy
+      description: Server gửi riêng cho leader khi một yêu cầu gia nhập team bị hủy; client nên xóa yêu cầu tương ứng khỏi giao diện.
+      operationId: eventJoinRequestCancelled
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: Payload yêu cầu gia nhập bị hủy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [event, payload]
+                properties:
+                  event:
+                    type: string
+                    const: JOIN_REQUEST_CANCELLED
+                  payload:
+                    type: object
+                    required: [request_id, team_id, team_name, username, msg]
+                    properties:
+                      request_id:
+                        type: integer
+                        example: 27
+                      team_id:
+                        type: integer
+                        example: 12
+                      team_name:
+                        type: string
+                        example: "Phoenix"
+                      username:
+                        type: string
+                        example: "bob"
+                      msg:
+                        type: string
+                        example: "The player left the lobby; join request cancelled."
 
   /events/TEAM_INVITE:
     get:
