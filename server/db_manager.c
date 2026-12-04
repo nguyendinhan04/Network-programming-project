@@ -165,7 +165,7 @@ int db_init(const char *db_path) {
 
     int rc = sqlite3_open(db_path, &s_db);
     if (rc != SQLITE_OK) {
-        fprintf(stderr, "[DB ERROR] Không thể mở database %s: %s\n", db_path, sqlite3_errmsg(s_db));
+        fprintf(stderr, "[DB ERROR] Could not open database %s: %s\n", db_path, sqlite3_errmsg(s_db));
         pthread_mutex_unlock(&s_db_mutex);
         return -1;
     }
@@ -182,7 +182,7 @@ int db_init(const char *db_path) {
     char *err_msg = NULL;
     rc = sqlite3_exec(s_db, sql_schema, NULL, NULL, &err_msg);
     if (rc != SQLITE_OK) {
-        fprintf(stderr, "[DB ERROR] Lỗi khởi tạo schema: %s\n", err_msg);
+        fprintf(stderr, "[DB ERROR] Schema initialization failed: %s\n", err_msg);
         sqlite3_free(err_msg);
         sqlite3_close(s_db);
         s_db = NULL;

@@ -96,7 +96,7 @@ paths:
                         example: 12
                       question:
                         type: string
-                        example: "Giao thức truyền thông nào hướng kết nối và đảm bảo tin cậy?"
+                        example: "Which network protocol is connection-oriented and reliable?"
                       options:
                         type: array
                         items:
@@ -165,7 +165,7 @@ paths:
                     example: 200
                   msg:
                     type: string
-                    example: "Dap an chinh xac"
+                    example: "Correct"
                   data:
                     type: object
                     properties:

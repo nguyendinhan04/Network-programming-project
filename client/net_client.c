@@ -38,7 +38,7 @@ int client_connect(const char *host, int port) {
 
     s_sock_fd = socket(AF_INET, SOCK_STREAM, 0);
     if (s_sock_fd < 0) {
-        perror("Loi tao socket client");
+        perror("Could not create client socket");
         return -1;
     }
 
@@ -48,14 +48,14 @@ int client_connect(const char *host, int port) {
     serv_addr.sin_port   = htons(port);
 
     if (inet_pton(AF_INET, host, &serv_addr.sin_addr) <= 0) {
-        perror("Dia chi IP khong hop le");
+        perror("Invalid IP address");
         close(s_sock_fd);
         s_sock_fd = -1;
         return -1;
     }
 
     if (connect(s_sock_fd, (struct sockaddr *)&serv_addr, sizeof(serv_addr)) < 0) {
-        perror("Loi ket noi den server");
+        perror("Could not connect to server");
         close(s_sock_fd);
         s_sock_fd = -1;
         return -1;
@@ -135,7 +135,7 @@ void *client_receiver_thread(void *arg) {
         if (n <= 0) {
             s_link_up = 0;
             if (s_client_running) {
-                printf("\n%s[THONG BAO] Mat ket noi voi Server!%s\n", ANSI_RED, ANSI_RESET);
+                printf("\n%s[NOTICE] Disconnected from server.%s\n", ANSI_RED, ANSI_RESET);
             }
             break;
         }
@@ -167,7 +167,7 @@ void *client_receiver_thread(void *arg) {
                     strcpy(s_auth_token, token_item->valuestring);
                     pthread_mutex_unlock(&s_token_mutex);
                 } else if (msg_item && cJSON_IsString(msg_item) &&
-                           strcmp(msg_item->valuestring, "Dang xuat thanh cong") == 0) {
+                           strcmp(msg_item->valuestring, "Logged out successfully") == 0) {
                     pthread_mutex_lock(&s_token_mutex);
                     s_auth_token[0] = '\0';
                     pthread_mutex_unlock(&s_token_mutex);
@@ -200,7 +200,7 @@ void *client_receiver_thread(void *arg) {
                     strcpy(s_auth_token, token_item->valuestring);
                     pthread_mutex_unlock(&s_token_mutex);
                 } else if (status >= 200 && status < 300 &&
-                           strcmp(msg, "Dang xuat thanh cong") == 0) {
+                           strcmp(msg, "Logged out successfully") == 0) {
                     pthread_mutex_lock(&s_token_mutex);
                     s_auth_token[0] = '\0';
                     pthread_mutex_unlock(&s_token_mutex);

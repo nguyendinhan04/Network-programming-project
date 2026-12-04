@@ -42,7 +42,7 @@ void logger_init(const char *log_file_path) {
     if (log_file_path != NULL && strlen(log_file_path) > 0) {
         s_log_fp = fopen(log_file_path, "a"); // Ghi nối tiếp (append mode)
         if (s_log_fp == NULL) {
-            fprintf(stderr, "[LOGGER WARNING] Không thể mở file log: %s. Chỉ ghi ra màn hình console.\n", log_file_path);
+            fprintf(stderr, "[LOGGER WARNING] Could not open log file %s. Logging to console only.\n", log_file_path);
         }
     }
 
