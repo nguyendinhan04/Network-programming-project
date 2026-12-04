@@ -32,11 +32,20 @@ typedef struct {
 } LobbyRow;
 
 typedef struct {
+    char username[32];
+    int  is_leader;
+    int  ready;
+} TeamMemberRow;
+
+typedef struct {
     int  team_id;
     int  lobby_id;
     char team_name[32];
     char leader[32];
     int  member_count;
+    TeamMemberRow members[MAX_MEMBERS_PER_TEAM];
+    int  roster_count;
+    int  members_loaded;
     int  is_ready;
     int  wood;
     int  stone;

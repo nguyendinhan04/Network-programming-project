@@ -10,6 +10,7 @@
 static char g_lobby_name[32];
 static char g_team_name[32];
 static char g_invite_username[32];
+static char g_confirm_kick_username[32];
 static int g_selected_lobby_id = -1;
 static int g_selected_team_id = -1;
 static int g_focused_input;
@@ -25,6 +26,7 @@ void screen_lobby_reset(void) {
     g_lobby_name[0] = '\0';
     g_team_name[0] = '\0';
     g_invite_username[0] = '\0';
+    g_confirm_kick_username[0] = '\0';
     g_selected_lobby_id = -1;
     g_selected_team_id = -1;
     g_focused_input = INPUT_NONE;
@@ -83,6 +85,7 @@ void screen_lobby(const ClientView *view) {
         Rectangle row = { 40, 126 + (float)i * 32, 448, 28 };
         if (lobby->lobby_id == g_selected_lobby_id) {
             DrawRectangleRec(row, UI_PANEL);
+            DrawRectangleLinesEx(row, 2, UI_ACCENT);
         }
         char text[128];
         snprintf(text, sizeof(text), "#%d %s  %d teams  %s",
@@ -107,7 +110,10 @@ void screen_lobby(const ClientView *view) {
     for (int i = 0; i < view->team_count && i < 5; ++i) {
         const TeamRow *team = &view->teams[i];
         Rectangle row = { 40, 342 + (float)i * 30, 448, 26 };
-        if (team->team_id == g_selected_team_id) DrawRectangleRec(row, UI_PANEL);
+        if (team->team_id == g_selected_team_id) {
+            DrawRectangleRec(row, UI_PANEL);
+            DrawRectangleLinesEx(row, 2, UI_ACCENT);
+        }
         char text[128];
         snprintf(text, sizeof(text), "#%d %s  %d/3  %s  %s",
                  team->team_id, team->team_name, team->member_count,
@@ -127,6 +133,76 @@ void screen_lobby(const ClientView *view) {
                   online && view->my_lobby_id >= 0 && view->my_team_id < 0 &&
                   g_selected_team_id >= 0, false)) {
         ui_request_join(g_selected_team_id);
+    }
+    if (ui_button((Rectangle){ 390, 514, 98, 34 }, "Members",
+                  online && view->my_team_id >= 0, false)) {
+        ui_list_members(view->my_team_id);
+    }
+
+    ui_text(40, 552, 18, UI_TEXT, "Your team members");
+    const TeamRow *my_team = NULL;
+    for (int i = 0; i < view->team_count; ++i) {
+        if (view->teams[i].team_id == view->my_team_id) {
+            my_team = &view->teams[i];
+            break;
+        }
+    }
+    if (!my_team) {
+        g_confirm_kick_username[0] = '\0';
+        ui_text(48, 578, 14, UI_MUTED, "Create or join a team to see its members.");
+    } else if (!my_team->members_loaded) {
+        g_confirm_kick_username[0] = '\0';
+        ui_text(48, 578, 14, UI_MUTED, "Select Members to load the roster.");
+    } else if (my_team->roster_count == 0) {
+        g_confirm_kick_username[0] = '\0';
+        ui_text(48, 578, 14, UI_MUTED, "No team members found.");
+    } else {
+        int confirm_target_found = 0;
+        for (int i = 0; i < my_team->roster_count; ++i) {
+            if (strcmp(my_team->members[i].username,
+                       g_confirm_kick_username) == 0) {
+                confirm_target_found = 1;
+                break;
+            }
+        }
+        if (!confirm_target_found || !view->my_team_leader ||
+            view->lobby_is_running) {
+            g_confirm_kick_username[0] = '\0';
+        }
+
+        for (int i = 0; i < my_team->roster_count; ++i) {
+            const TeamMemberRow *member = &my_team->members[i];
+            int row_y = 572 + i * 22;
+            char member_label[64];
+            snprintf(member_label, sizeof(member_label), "%s%s%s",
+                     member->username,
+                     member->is_leader ? " (Leader)" : "",
+                     member->ready ? " - Ready" : "");
+            ui_text(48, row_y + 3, 14, UI_TEXT, member_label);
+
+            if (!view->my_team_leader || member->is_leader ||
+                strcmp(member->username, view->username) == 0) {
+                continue;
+            }
+            if (strcmp(g_confirm_kick_username, member->username) == 0) {
+                if (ui_button((Rectangle){ 340, (float)row_y, 66, 20 },
+                              "Confirm", online && !view->lobby_is_running,
+                              false)) {
+                    ui_kick_member(member->username);
+                    g_confirm_kick_username[0] = '\0';
+                }
+                if (ui_button((Rectangle){ 412, (float)row_y, 64, 20 },
+                              "Cancel", true, false)) {
+                    g_confirm_kick_username[0] = '\0';
+                }
+            } else if (ui_button((Rectangle){ 398, (float)row_y, 80, 20 },
+                                 "Kick", online && !view->lobby_is_running,
+                                 false)) {
+                snprintf(g_confirm_kick_username,
+                         sizeof(g_confirm_kick_username), "%s",
+                         member->username);
+            }
+        }
     }
 
     ui_text(536, 96, 22, UI_TEXT, "Lobby");
