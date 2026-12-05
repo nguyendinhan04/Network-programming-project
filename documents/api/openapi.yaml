@@ -108,6 +108,8 @@ paths:
   # Server Push Events
   /events/RESOURCE_TICK:
     $ref: './events.yaml#/paths/~1events~1RESOURCE_TICK'
+  /events/CASTLE_UPDATED:
+    $ref: './events.yaml#/paths/~1events~1CASTLE_UPDATED'
   /events/CASTLE_OCCUPIED:
     $ref: './events.yaml#/paths/~1events~1CASTLE_OCCUPIED'
   /events/LOBBY_UPDATED:
@@ -170,12 +172,31 @@ components:
           type: integer
           description: ID đội đang giữ (-1 là thành trung lập)
           example: 10
+        owner_name:
+          type: string
+          example: Alpha
         def_total:
           type: integer
           description: Tổng điểm phòng thủ
-          example: 120
+          example: 4000
+        def_layer_count:
+          type: integer
+          example: 2
         def_layers:
           type: array
+          description: Các lớp tường từ ngoài vào trong
           items:
-            type: string
-          example: ["stone_wall", "wood_wall"]
+            type: object
+            properties:
+              item:
+                type: string
+              def:
+                type: integer
+          example: [{item: stone_wall, def: 3000}, {item: wood_wall, def: 1000}]
+        question_open:
+          type: boolean
+          example: false
+        revision:
+          type: integer
+          format: int64
+          example: 45

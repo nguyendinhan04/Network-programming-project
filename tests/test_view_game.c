@@ -120,6 +120,46 @@ int main(void) {
     assert(snap.standings[0].wood == 0);
     printf("BUY_ITEM updates owned stock and my totals\n");
 
+    feed("{\"event\":\"CASTLE_UPDATED\",\"payload\":{\"action\":\"equip\","
+         "\"msg\":\"Team Beta added a wall to Castle 2.\","
+         "\"castle\":{\"castle_id\":2,\"owner_team_id\":2,\"revision\":10,"
+         "\"def_layers\":[{\"item\":\"wood_wall\",\"def\":1000}]}}}");
+    assert(snap.castles[1].layer_count == 1);
+    assert(snap.toast_kind == TOAST_INFO);
+    assert(strcmp(snap.toast, "Team Beta added a wall to Castle 2.") == 0);
+
+    feed("{\"event\":\"CASTLE_UPDATED\",\"payload\":{\"action\":\"attack\","
+         "\"msg\":\"Team Alpha broke the outer wall of Team Beta's Castle 2.\","
+         "\"castle\":{\"castle_id\":2,\"owner_team_id\":2,\"revision\":11,"
+         "\"question_open\":true,\"def_layers\":[]}}}");
+    assert(snap.castles[1].question_open);
+    assert(strcmp(snap.toast, "Team Alpha broke the outer wall of Team Beta's Castle 2.") == 0);
+
+    feed("{\"event\":\"CASTLE_OCCUPIED\",\"payload\":{\"previous_owner_team_id\":2,"
+         "\"msg\":\"Team Alpha captured Castle 2 from Team Beta.\","
+         "\"castle\":{\"castle_id\":2,\"owner_team_id\":1,\"revision\":12,\"def_layers\":[]}}}");
+    assert(snap.castles[1].owner_team_id == 1);
+    assert(strcmp(snap.toast, "Team Alpha captured Castle 2 from Team Beta.") == 0);
+
+    feed("{\"event\":\"CASTLE_UPDATED\",\"payload\":{\"action\":\"attack\","
+         "\"msg\":\"Team Alpha broke the outer wall of Team Beta's Castle 2.\","
+         "\"castle\":{\"castle_id\":2,\"owner_team_id\":2,\"revision\":11,\"def_layers\":[]}}}");
+    assert(snap.castles[1].owner_team_id == 1);
+    assert(strcmp(snap.toast, "Team Alpha captured Castle 2 from Team Beta.") == 0);
+    printf("Castle events announce equip, attack, and capture and ignore stale updates\n");
+
+    feed("{\"event\":\"CASTLE_UPDATED\",\"payload\":{\"castle\":{\"castle_id\":3,"
+         "\"owner_team_id\":2,\"revision\":17,\"question_open\":true,\"def_layers\":[]}}}");
+    reply(CMD_GET_QUESTION,
+          "{\"status\":200,\"data\":{\"scope\":\"castle\",\"castle_id\":3,"
+          "\"question_id\":\"castle:3:17\",\"prompt\":\"What is 1 + 1?\",\"choices\":[\"1\",\"2\",\"3\",\"4\"]}}");
+    assert(snap.question_castle == 3 && snap.question_known);
+    reply(CMD_SUBMIT_ANSWER,
+          "{\"status\":409,\"error\":\"CASTLE_ALREADY_CAPTURED\",\"msg\":\"Another team already captured the castle.\"}");
+    assert(!snap.question_known && !snap.question_castle);
+    assert(snap.toast_kind == TOAST_ERROR);
+    assert(strcmp(snap.toast, "Another team already captured the castle.") == 0);
+
     reply(CMD_GET_QUESTION,
           "{\"status\":403,\"error\":\"MINE_LOCKED\",\"msg\":\"This site is locked.\","
           "\"data\":{\"site_id\":3,\"unlock_at\":1700000120}}");
