@@ -10,6 +10,7 @@
 
 #include "../../common/cJSON.h"
 #include "../../common/protocol.h"
+#include <stdint.h>
 #include <time.h>
 
 #define TOAST_INFO     0
@@ -63,10 +64,32 @@ typedef struct {
 
 typedef struct {
     int  castle_id;
-    int  owner_team_id;     /* -1 until a castle payload is applied */
+    int  owner_team_id;
     int  def_total;
     char owner_name[32];
+    uint64_t revision;     /* zero until a snapshot arrives */
+    int question_open;
+    int layer_count;
+    struct {
+        char item[32];
+        int defense;
+    } layers[MAX_DEF_LAYERS];
 } CastleView;
+
+/* Match totals. Separate from lobby TeamRow so a resource push cannot wipe ready state. */
+typedef struct {
+    int  rank;              /* 0 until MATCH_RESULT assigns a competition rank */
+    int  team_id;
+    char team_name[32];
+    int  wood;
+    int  stone;
+    int  iron;
+    int  gold;
+    int  delta_wood;
+    int  delta_stone;
+    int  delta_iron;
+    int  delta_gold;
+} StandingRow;
 
 /*
  * Fields named *_known stay 0 until a later change parses a real payload.
@@ -104,10 +127,32 @@ typedef struct {
     int iron;
     int gold;
     int resources_known;
+    int delta_wood;
+    int delta_stone;
+    int delta_iron;
+    int delta_gold;
+    int delta_known;
 
     TeamRow teams[MAX_TEAMS];
     int     team_count;
     int     teams_known;
+
+    StandingRow standings[MAX_TEAMS];
+    int         standing_count;
+    int         standings_known;
+    int         match_over;
+    time_t      match_start;          /* server clock from GAME_STARTED */
+    int         match_clock_known;
+    int         match_elapsed_frozen; /* 1 after MATCH_RESULT */
+    long        match_elapsed_sec;
+
+    int  question_known;
+    int  question_site;
+    int  question_castle;
+    char question_id[40];
+    char question_prompt[256];
+    char question_choices[4][96];
+    int  question_count;
 
     int stock[ITEM_COUNT];
     int stock_known;
@@ -116,7 +161,6 @@ typedef struct {
     int      mines_known;
 
     CastleView castles[CASTLE_COUNT];
-    int        castles_known;
 } ClientView;
 
 void view_init(void);
@@ -132,13 +176,16 @@ void view_observe_link(int up);
 /* Local navigation. Does not send LOGOUT. */
 void view_leave_local(void);
 
+/* Leave the final-standings overlay and return to the lobby. Sends nothing. */
+void view_finish_to_lobby(void);
+
 /* Returns 0 when a command is already waiting. */
 int  view_begin_command(const char *cmd);
 void view_end_command(void);
 
 /*
  * Receiver-thread entry. `msg` is borrowed and must not be freed here.
- * Does not draw. Applies authentication, lobby, team, and match-list events.
+ * Does not draw. Applies auth, lobby, team, and match messages.
  */
 void view_on_message(cJSON *msg);
 

@@ -6,6 +6,7 @@
 #include "ui.h"
 #include "../net_client.h"
 #include "../../common/cJSON.h"
+#include "../../common/member4_radar.h"
 
 static int send_auth(const char *cmd, const char *username, const char *password) {
     if (!client_is_connected()) {
@@ -37,22 +38,22 @@ static int send_auth(const char *cmd, const char *username, const char *password
     cJSON_AddItemToObject(json, "data", data);
     cJSON_AddStringToObject(data, "username", username);
     cJSON_AddStringToObject(data, "password", password);
+    view_set_toast("Waiting for the server...", TOAST_INFO);
     client_send_command(json);
     cJSON_Delete(json);
-    view_set_toast("Waiting for the server...", TOAST_INFO);
     return 1;
 }
 
-static void send_request(const char *cmd, cJSON *data) {
+static int send_request(const char *cmd, cJSON *data) {
     if (!client_is_connected()) {
         cJSON_Delete(data);
         view_set_toast("Not connected.", TOAST_ERROR);
-        return;
+        return 0;
     }
     if (!view_begin_command(cmd)) {
         cJSON_Delete(data);
         view_set_toast("Waiting for the server...", TOAST_INFO);
-        return;
+        return 0;
     }
 
     cJSON *request = cJSON_CreateObject();
@@ -61,13 +62,14 @@ static void send_request(const char *cmd, cJSON *data) {
         cJSON_Delete(data);
         view_end_command();
         view_set_toast("Could not build the request.", TOAST_ERROR);
-        return;
+        return 0;
     }
     cJSON_AddStringToObject(request, "cmd", cmd);
     cJSON_AddItemToObject(request, "data", data);
+    view_set_toast("Waiting for the server...", TOAST_INFO);
     client_send_command(request);
     cJSON_Delete(request);
-    view_set_toast("Waiting for the server...", TOAST_INFO);
+    return 1;
 }
 
 static cJSON *new_data(void) {
@@ -129,9 +131,9 @@ void ui_send_logout(void) {
 
     cJSON_AddStringToObject(json, "cmd", CMD_LOGOUT);
     cJSON_AddItemToObject(json, "data", data);
+    view_set_toast("Waiting for the server...", TOAST_INFO);
     client_send_command(json);
     cJSON_Delete(json);
-    view_set_toast("Waiting for the server...", TOAST_INFO);
 }
 
 void ui_list_lobbies(void) {
@@ -211,6 +213,69 @@ void ui_start_game(void) {
     send_request(CMD_START_GAME, new_data());
 }
 
+int ui_get_resources(void) {
+    return send_request(CMD_GET_RESOURCES, new_data());
+}
+
+void ui_get_question(int site_id, const char *resource) {
+    cJSON *data = new_data();
+    if (!data) return;
+    cJSON_AddStringToObject(data, "scope", "mine");
+    cJSON_AddNumberToObject(data, "site_id", site_id);
+    cJSON_AddStringToObject(data, "resource", resource ? resource : "");
+    send_request(CMD_GET_QUESTION, data);
+}
+
+void ui_submit_answer(const char *question_id, int answer) {
+    cJSON *data = new_data();
+    if (!data) return;
+    cJSON_AddStringToObject(data, "scope", "mine");
+    cJSON_AddStringToObject(data, "question_id", question_id ? question_id : "");
+    cJSON_AddNumberToObject(data, "answer", answer);
+    send_request(CMD_SUBMIT_ANSWER, data);
+}
+
+void ui_buy_item(const char *item) {
+    cJSON *data = new_data();
+    if (!data) return;
+    cJSON_AddStringToObject(data, "item", item ? item : "");
+    send_request(CMD_BUY_ITEM, data);
+}
+
+int ui_get_castles(void) {
+    return send_request(CMD_GET_CASTLE_INFO, new_data());
+}
+
+void ui_castle_item(const CastleView *castle, const char *item, bool equip) {
+    cJSON *data = new_data();
+    if (!data) return;
+    cJSON_AddNumberToObject(data, "castle_id", castle->castle_id);
+    cJSON_AddNumberToObject(data, "expected_revision", (double)castle->revision);
+    cJSON_AddStringToObject(data, "item", item);
+    send_request(equip ? CMD_EQUIP_DEFENSE : CMD_ATTACK_CASTLE, data);
+}
+
+static cJSON *castle_question_data(int castle_id) {
+    cJSON *data = new_data();
+    if (data) {
+        cJSON_AddStringToObject(data, "scope", MEMBER4_CASTLE_SCOPE);
+        cJSON_AddNumberToObject(data, "castle_id", castle_id);
+    }
+    return data;
+}
+
+void ui_get_castle_question(int castle_id) {
+    send_request(CMD_GET_QUESTION, castle_question_data(castle_id));
+}
+
+void ui_submit_castle_answer(int castle_id, const char *question_id, int answer) {
+    cJSON *data = castle_question_data(castle_id);
+    if (!data) return;
+    cJSON_AddStringToObject(data, "question_id", question_id);
+    cJSON_AddNumberToObject(data, "answer", answer);
+    send_request(CMD_SUBMIT_ANSWER, data);
+}
+
 static void draw_toast(const ClientView *view) {
     if (!view->toast[0]) return;
 
@@ -239,11 +304,20 @@ void ui_run(void) {
     SetTargetFPS(60);
 
     ScreenId shown = SCREEN_LOGIN;
+    int resources_fetched = 0;
+    int castles_fetched = 0;
+    time_t fetched_match = 0;
     while (!WindowShouldClose()) {
         view_observe_link(client_is_connected());
 
         ClientView snap;
         view_copy(&snap);
+
+        if (!snap.lobby_is_running || fetched_match != snap.match_start) {
+            resources_fetched = 0;
+            castles_fetched = 0;
+            fetched_match = snap.match_start;
+        }
 
         if (snap.screen != shown) {
             if (snap.screen == SCREEN_LOGIN) screen_login_on_enter();
@@ -253,6 +327,14 @@ void ui_run(void) {
             }
             if (snap.screen == SCREEN_GAME) screen_game_reset();
             shown = snap.screen;
+        }
+
+        /* Replies carry no command name. Fetch the initial snapshots in order. */
+        if (shown == SCREEN_GAME && snap.lobby_is_running && snap.logged_in &&
+            snap.link_up && !snap.match_over &&
+            snap.pending[0] == '\0') {
+            if (!resources_fetched) resources_fetched = ui_get_resources();
+            else if (!castles_fetched) castles_fetched = ui_get_castles();
         }
 
         BeginDrawing();

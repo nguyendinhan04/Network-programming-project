@@ -13,8 +13,10 @@ Client gửi:
 Server trả người gửi:
 
 ```json
-{"status": 200, "msg": "...", "data": {}}
+{"status": 409, "error": "TEAM_NOT_READY", "msg": "Every team must be ready."}
 ```
+
+Lệnh thành công không có `error`. Lệnh lỗi của economy có `error`, đúng chuỗi trong `common/protocol.h`. `msg` là tiếng Anh để hiện cho người chơi. Client rẽ nhánh theo `error`, không theo câu `msg`.
 
 Server đẩy sự kiện:
 
@@ -30,7 +32,8 @@ Server đẩy sự kiện:
 | 400 | Thiếu field, sai kiểu, `scope` hoặc `item` lạ |
 | 401 | Chưa đăng nhập, hoặc token không khớp phiên |
 | 403 | Không đủ quyền, chưa có team, hoặc bãi đang khóa |
-| 409 | Trùng trạng thái: trận đã chạy, chưa ready, đang giữ bãi khác, không đủ tài nguyên |
+| 404 | Lobby hoặc câu hỏi không tồn tại |
+| 409 | Trùng trạng thái: trận đã chạy, chưa ready, bãi đã có người khác, không đủ tài nguyên |
 | 500 | Không tạo được JSON, hoặc nhánh lâu đài TV4 chưa làm |
 
 Router chặn trước khi vào handler:
@@ -116,7 +119,7 @@ Trạng thái một bãi trên dây là chuỗi:
 
 ## Logic đang chạy
 
-- Mỗi người chỉ giữ một bãi đang `active`. Xin câu hoặc nộp đáp án ở bãi khác thì 409.
+- Một người được giữ nhiều bãi `active` cùng lúc. Mỗi bãi vẫn một người: người khác trong đội nộp câu vào bãi đang có chủ thì 409 `SITE_TAKEN`. Các bãi không chia sẻ mốc `next_yield_at`.
 - Team, tài nguyên, bãi mỏ, lâu đài, ticker và kết quả trận được cô lập theo Lobby.
 - Một bãi chỉ ra một loại. Nộp đúng câu loại mới thì đổi `target` ngay và đặt `next_yield_at = now + 30`. Loại cũ dừng ngay, loại mới được cộng lần đầu sau 30 giây.
 - Nộp lại đúng cùng loại trên bãi đang chạy thì giữ nguyên `next_yield_at`.
@@ -137,7 +140,7 @@ Không có field trong `data`.
 
 Khi thành công, state chỉ reset trong Lobby được bắt đầu: tài nguyên và `stock` về 0, sáu bãi mỗi team về trống, ba lâu đài về trung lập, `def_total = 0`, không còn lớp tường. `is_running = 1` cho Lobby đó; các session thuộc Lobby chuyển sang `STATE_IN_GAME`.
 
-Trả cho chủ Lobby, status 200, `msg` là `Tran dau bat dau`. Event `GAME_STARTED` được broadcast tới các thành viên của Lobby đó.
+Trả cho chủ Lobby, status 200, `msg` là `Match started.` Không có `error`. Event `GAME_STARTED` được broadcast tới các thành viên của Lobby đó.
 
 ```json
 {
@@ -152,11 +155,16 @@ Trả cho chủ Lobby, status 200, `msg` là `Tran dau bat dau`. Event `GAME_STA
 }
 ```
 
-| status | msg |
-|---:|---|
-| 403 | `Ban chua o trong doi` |
-| 409 | `Tran dau da bat dau` |
-| 409 | `Can it nhat mot doi va moi doi co nguoi deu phai san sang` |
+| status | error | msg |
+|---:|---|---|
+| 403 | `NOT_IN_LOBBY` | You are not in a lobby. |
+| 404 | `LOBBY_NOT_FOUND` | Lobby no longer exists. |
+| 403 | `NOT_LOBBY_OWNER` | Only the lobby owner can start the match. |
+| 409 | `MATCH_ALREADY_STARTED` | The match has already started. |
+| 409 | `NOT_ENOUGH_TEAMS` | At least two teams are required. |
+| 409 | `PLAYER_WITHOUT_TEAM` | Every player in the lobby must be on a team. |
+| 409 | `TEAM_NOT_READY` | Every team must be ready. |
+| 500 | `START_PAYLOAD_FAILED` | Could not build the match start payload. |
 
 ---
 
@@ -172,7 +180,7 @@ Trả cho chủ Lobby, status 200, `msg` là `Tran dau bat dau`. Event `GAME_STA
 | `site_id` | number | 1..6. Chỉ dùng khi `mine` |
 | `resource` | string | `wood`, `stone`, `iron`. Chỉ dùng khi `mine` |
 
-Được lấy câu khi bãi không khóa, và hoặc người này đang giữ bãi đó, hoặc người này chưa giữ bãi nào và bãi chưa có đồng đội giữ. Lệnh này không ghi `TeamMine`.
+Được lấy câu khi bãi không khóa, và bãi đang trống hoặc chính người này đang giữ. Người này đang giữ bãi khác không cản. Lệnh này không ghi `TeamMine`.
 
 Status 200, `msg` là `OK`:
 
@@ -189,20 +197,19 @@ Status 200, `msg` là `OK`:
 
 `question_id` luôn là `mine-<site_id>-<resource>`.
 
-| status | msg | `data` |
-|---:|---|---|
-| 400 | `Du lieu yeu cau khong hop le` | không có |
-| 400 | `Thieu scope` | không có |
-| 400 | `scope khong hop le` | không có |
-| 400 | `Thieu site_id hoac resource` | không có |
-| 400 | `site_id khong hop le` | không có |
-| 403 | `Ban chua o trong doi` | không có |
-| 403 | `Ban khong thuoc doi nay` | không có |
-| 403 | `Bai dang bi khoa` | `site_id`, `unlock_at` |
-| 409 | `Ban dang khai thac bai khac` | không có |
-| 409 | `Bai dang co dong doi khai thac` | không có |
-| 500 | `Khong co cau hoi cho bai nay` | không có |
-| 500 | `Cau hoi lau dai dang duoc TV4 phat trien` | khi `scope` là `castle` |
+| status | error | msg | `data` |
+|---:|---|---|---|
+| 400 | `INVALID_REQUEST` | Request data is invalid. | không có |
+| 400 | `MISSING_SCOPE` | Field scope is required. | không có |
+| 400 | `INVALID_SCOPE` | Scope must be mine or castle. | không có |
+| 400 | `MISSING_SITE` | site_id and resource are required. | không có |
+| 400 | `INVALID_SITE` | site_id must be from 1 to 6. | không có |
+| 404 | `QUESTION_UNAVAILABLE` | No question is available for this site. | không có |
+| 403 | `NOT_IN_TEAM` | You are not on a team. | không có |
+| 403 | `NOT_TEAM_MEMBER` | You are not a member of this team. | không có |
+| 403 | `MINE_LOCKED` | This site is locked. | `site_id`, `unlock_at` |
+| 409 | `SITE_TAKEN` | A teammate is already mining this site. | không có |
+| 500 | không có | `Cau hoi lau dai dang duoc TV4 phat trien` | khi `scope` là `castle`, TV4 chưa đổi |
 
 ---
 
@@ -220,7 +227,7 @@ Status 200, `msg` là `OK`:
 
 Cùng điều kiện vào bãi với `GET_QUESTION`.
 
-Đúng thì ghi `has_target = 1`, `target`, `miner_idx`, `unlock_at = 0`. Bãi mới hoặc đổi loại thì `next_yield_at = now + 30`. Đúng lại cùng loại thì không đụng mốc đó. Status 200, `msg` là `Dung`:
+Đúng thì ghi `has_target = 1`, `target`, `miner_idx`, `unlock_at = 0`. Bãi mới hoặc đổi loại thì `next_yield_at = now + 30`. Đúng lại cùng loại thì không đụng mốc đó. Status 200, `msg` là `Correct.`:
 
 ```json
 {"correct": 1, "site_id": 1, "resource": "wood", "yield_per_tick": 30}
@@ -228,7 +235,7 @@ Cùng điều kiện vào bãi với `GET_QUESTION`.
 
 `yield_per_tick` là 30, 15 hoặc 5 tùy `wood`, `stone`, `iron`.
 
-Sai thì ghi `has_target = 0`, `miner_idx = -1`, `next_yield_at = 0`, `unlock_at = now + 120`. Status vẫn 200, `msg` là `Sai`:
+Sai thì ghi `has_target = 0`, `miner_idx = -1`, `next_yield_at = 0`, `unlock_at = now + 120`. Status vẫn 200, `msg` là `Incorrect.`:
 
 ```json
 {"correct": 0, "site_id": 1, "locked_sec": 120, "unlock_at": 1762800120}
@@ -248,20 +255,20 @@ Ngay sau đó event `MINE_UPDATE`, chỉ gửi các session có `team_id` bằng
 
 Khi sai, `miner` là chuỗi rỗng, `state` là `locked`, và không có `resource`.
 
-| status | msg |
-|---:|---|
-| 400 | `Thieu scope` |
-| 400 | `scope khong hop le` |
-| 400 | `Thieu question_id hoac answer` |
-| 400 | `question_id khong hop le` |
-| 400 | `answer phai tu 0 den 3` |
-| 400 | `Khong co cau hoi nay` |
-| 403 | `Ban chua o trong doi` |
-| 403 | `Ban khong thuoc doi nay` |
-| 403 | `Bai dang bi khoa`, `data` có `site_id` và `unlock_at` |
-| 409 | `Ban dang khai thac bai khac` |
-| 409 | `Bai dang co dong doi khai thac` |
-| 500 | `Chiem lau dai dang duoc TV4 phat trien` khi `scope` là `castle` |
+| status | error | msg |
+|---:|---|---|
+| 400 | `INVALID_REQUEST` | Request data is invalid. |
+| 400 | `MISSING_SCOPE` | Field scope is required. |
+| 400 | `INVALID_SCOPE` | Scope must be mine or castle. |
+| 400 | `MISSING_ANSWER` | question_id and answer are required. |
+| 400 | `INVALID_QUESTION_ID` | question_id is invalid. |
+| 400 | `INVALID_ANSWER` | Answer must be an integer from 0 to 3. |
+| 404 | `QUESTION_NOT_FOUND` | That question does not exist. |
+| 403 | `NOT_IN_TEAM` | You are not on a team. |
+| 403 | `NOT_TEAM_MEMBER` | You are not a member of this team. |
+| 403 | `MINE_LOCKED` | This site is locked. `data` có `site_id` và `unlock_at` |
+| 409 | `SITE_TAKEN` | A teammate is already mining this site. |
+| 500 | không có | `Chiem lau dai dang duoc TV4 phat trien` khi `scope` là `castle` |
 
 ---
 
@@ -283,7 +290,7 @@ Khi sai, `miner` là chuỗi rỗng, `state` là `locked`, và không có `resou
 | `catapult` | 400 | 1500 | 300 | 3000 ATK, một lần |
 | `cannon` | 500 | 2500 | 1800 | 8000 ATK, một lần |
 
-Status 200, `msg` là `Mua thanh cong`:
+Status 200, `msg` là `Purchase complete.`:
 
 ```json
 {
@@ -293,12 +300,13 @@ Status 200, `msg` là `Mua thanh cong`:
 }
 ```
 
-| status | msg |
-|---:|---|
-| 400 | `Thieu item` |
-| 400 | `Vat pham khong hop le` |
-| 403 | `Ban chua o trong doi` |
-| 409 | `Khong du tai nguyen` |
+| status | error | msg |
+|---:|---|---|
+| 400 | `INVALID_REQUEST` | Request data is invalid. |
+| 400 | `MISSING_ITEM` | Field item is required. |
+| 400 | `INVALID_ITEM` | Item is invalid. |
+| 403 | `NOT_IN_TEAM` | You are not on a team. |
+| 409 | `INSUFFICIENT_RESOURCES` | Not enough resources. |
 
 ---
 
@@ -336,7 +344,7 @@ Status 200, `msg` là `OK`:
 
 `teams` là mọi đội có `member_count > 0`. `my_stock` và `my_mines` chỉ của đội người hỏi. `my_mines` luôn có 6 phần tử. Bãi `idle` hoặc `locked` không có field `resource`. Bãi không ai giữ thì `miner` là chuỗi rỗng.
 
-403 `Ban chua o trong doi` nếu `session->team_id` không tìm thấy đội. 500 `Khong tao duoc phan hoi` nếu không cấp được object JSON.
+403 `NOT_IN_TEAM`, `msg` là `You are not on a team.`, nếu `session->team_id` không tìm thấy đội. 500 `RESPONSE_FAILED`, `msg` là `Could not build the response.`, nếu không cấp được object JSON.
 
 ---
 

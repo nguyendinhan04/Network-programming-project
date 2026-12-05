@@ -29,6 +29,13 @@ void send_response(ClientSession *session, int status,
                    const char *msg, cJSON *data);
 
 /**
+ * Same envelope as send_response, plus "error" when `error` is non-empty.
+ * Economy handlers use this so the client can branch on a stable code.
+ */
+void send_error(ClientSession *session, int status, const char *error,
+                const char *msg, cJSON *data);
+
+/**
  * Send a push event to the session whose username matches `username`.
  * Envelope: { "event": "<event>", "payload": <payload> }
  */

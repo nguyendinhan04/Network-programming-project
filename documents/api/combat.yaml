@@ -1,9 +1,9 @@
 paths:
-  /cmd/GET_CASTLE_STATUS:
+  /cmd/GET_CASTLE_INFO:
     post:
       tags:
         - TV4 - Combat & Castle
-      summary: Lấy thông tin trạng thái các lâu đài (GET_CASTLE_STATUS)
+      summary: Lấy thông tin trạng thái các lâu đài (GET_CASTLE_INFO)
       description: |
         Truy vấn thông tin của 3 lâu đài trên bản đồ: đội đang chiếm đóng (`owner_team_id`), các lớp giáp phòng thủ (`def_layers`), tổng điểm thủ (`def_total`).
       operationId: getCastleStatus
@@ -16,13 +16,22 @@ paths:
               required:
                 - cmd
                 - token
+                - data
               properties:
                 cmd:
                   type: string
-                  example: "GET_CASTLE_STATUS"
+                  example: "GET_CASTLE_INFO"
                 token:
                   type: string
                   example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+                data:
+                  type: object
+                  properties:
+                    castle_id:
+                      type: integer
+                      minimum: 1
+                      maximum: 3
+                      description: Bỏ trường này để lấy cả ba lâu đài.
       responses:
         '200':
           description: Trạng thái chi tiết các lâu đài
@@ -41,12 +50,25 @@ paths:
                         type: array
                         items:
                           $ref: './openapi.yaml#/components/schemas/CastleInfo'
+        '400':
+          description: Yêu cầu sai hoặc trận chưa chạy hay đã hết hạn.
+          content:
+            application/json:
+              example: {"status": 400, "msg": "Invalid castle radar request.", "data": {"reason": "INVALID_FIELD", "field": "castle_id"}}
+        '401':
+          description: Phiên xác thực không hợp lệ.
+        '403':
+          description: Người chơi không thuộc đội đang tham gia trận.
+        '500':
+          description: Lỗi nội bộ (INTERNAL_ERROR nếu do handler TV4 trả).
+        '560':
+          description: Dữ liệu câu hỏi lâu đài chưa sẵn sàng (CASTLE_UNAVAILABLE).
 
-  /cmd/DEFEND_CASTLE:
+  /cmd/EQUIP_DEFENSE:
     post:
       tags:
         - TV4 - Combat & Castle
-      summary: Gia cố phòng thủ cho lâu đài (DEFEND_CASTLE)
+      summary: Gia cố phòng thủ cho lâu đài (EQUIP_DEFENSE)
       description: |
         Đặt thêm tường từ kho đồ (`stock`) vào lâu đài mà đội đang chiếm đóng để tăng giáp bảo vệ.
       operationId: defendCastle
@@ -63,7 +85,7 @@ paths:
               properties:
                 cmd:
                   type: string
-                  example: "DEFEND_CASTLE"
+                  example: "EQUIP_DEFENSE"
                 token:
                   type: string
                   example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
@@ -72,6 +94,7 @@ paths:
                   required:
                     - castle_id
                     - item
+                    - expected_revision
                   properties:
                     castle_id:
                       type: integer
@@ -82,13 +105,39 @@ paths:
                       type: string
                       enum: ["fence", "wood_wall", "stone_wall", "legend_wall"]
                       example: "wood_wall"
+                    expected_revision:
+                      type: integer
+                      minimum: 1
+                      maximum: 9007199254740991
+                      description: Revision của thành đang hiển thị trên radar.
       responses:
         '200':
-          description: Gia cố giáp lâu đài thành công
+          description: Gia cố thành công. Data trả `castle`, `item` và `stock_remaining` của đội thực hiện.
+        '400':
+          description: Yêu cầu sai hoặc trận chưa chạy hay đã hết hạn.
+        '401':
+          description: Phiên xác thực không hợp lệ.
         '403':
-          description: Đội không phải là chủ sở hữu của lâu đài này
-        '409':
-          description: Trong kho đồ không còn loại tường này hoặc lâu đài đã đạt tối đa số lớp thủ
+          description: Người chơi không thuộc đội đang tham gia trận.
+        '460':
+          description: Revision của thành đã cũ (STALE_CASTLE).
+          content:
+            application/json:
+              example: {"status": 460, "msg": "The castle changed. Refresh its defenses and try again.", "data": {"reason": "STALE_CASTLE"}}
+        '463':
+          description: Thành đã đủ 8 lớp tường (DEFENSE_LIMIT).
+          content:
+            application/json:
+              example: {"status": 463, "msg": "The castle already has the maximum number of walls.", "data": {"reason": "DEFENSE_LIMIT"}}
+        '464':
+          description: Kho đội đã hết loại tường được chọn (OUT_OF_STOCK).
+          content:
+            application/json:
+              example: {"status": 464, "msg": "Your team has no walls of that type in stock.", "data": {"reason": "OUT_OF_STOCK"}}
+        '466':
+          description: Đội gửi lệnh không sở hữu thành (NOT_CASTLE_OWNER).
+        '500':
+          description: Lỗi nội bộ (INTERNAL_ERROR nếu do handler TV4 trả).
 
   /cmd/ATTACK_CASTLE:
     post:
@@ -119,32 +168,59 @@ paths:
                   type: object
                   required:
                     - castle_id
-                    - weapon
+                    - item
+                    - expected_revision
                   properties:
                     castle_id:
                       type: integer
                       minimum: 1
                       maximum: 3
                       example: 2
-                    weapon:
+                    item:
                       type: string
                       enum: ["ballista", "catapult", "cannon"]
                       example: "catapult"
+                    expected_revision:
+                      type: integer
+                      minimum: 1
+                      maximum: 9007199254740991
+                      description: Revision của thành đang hiển thị trên radar.
       responses:
         '200':
-          description: Tấn công thành công, trả về sát thương gây ra và tình trạng giáp còn lại
+          description: Phá lớp tường ngoài. Data trả `castle`, `destroyed_layer`, `item` và `stock_remaining` của đội thực hiện.
+        '400':
+          description: Yêu cầu sai hoặc trận chưa chạy hay đã hết hạn.
+        '401':
+          description: Phiên xác thực không hợp lệ.
         '403':
-          description: Không thể tấn công lâu đài của chính đội mình
-        '409':
-          description: Đội không còn vũ khí này trong kho đồ
+          description: Người chơi không thuộc đội đang tham gia trận.
+        '460':
+          description: Revision của thành đã cũ (STALE_CASTLE).
+        '462':
+          description: Thành đã hết tường (NO_DEFENSE).
+          content:
+            application/json:
+              example: {"status": 462, "msg": "This castle has no defensive walls.", "data": {"reason": "NO_DEFENSE"}}
+        '464':
+          description: Kho đội đã hết loại vũ khí được chọn (OUT_OF_STOCK).
+        '465':
+          description: Vũ khí yếu hơn lớp tường ngoài (INSUFFICIENT_ATK). Data có thể kèm castle_id, item, attack và outer_layer_def.
+          content:
+            application/json:
+              example: {"status": 465, "msg": "Your weapon is too weak to destroy the outer wall.", "data": {"reason": "INSUFFICIENT_ATK", "castle_id": 1, "item": "ballista", "attack": 1000, "outer_layer_def": 3000}}
+        '466':
+          description: Đội gửi lệnh đang sở hữu thành (OWN_CASTLE).
+        '500':
+          description: Lỗi nội bộ (INTERNAL_ERROR nếu do handler TV4 trả).
 
-  /cmd/CASTLE_QUESTION:
+  /cmd/GET_QUESTION/castle:
     post:
       tags:
         - TV4 - Combat & Castle
-      summary: Lấy câu hỏi để chiếm lâu đài trung lập/thành trống (CASTLE_QUESTION)
+      summary: Lấy câu hỏi để chiếm lâu đài trung lập/thành trống (GET_QUESTION)
       description: |
         Khi lâu đài không có ai chiếm hoặc giáp thủ đã bị phá hủy hoàn toàn về 0, người chơi giải câu đố để cắm cờ chiếm thành.
+        Gửi GET_QUESTION với data.scope là castle.
       operationId: getCastleQuestion
       requestBody:
         required: true
@@ -159,15 +235,19 @@ paths:
               properties:
                 cmd:
                   type: string
-                  example: "CASTLE_QUESTION"
+                  example: "GET_QUESTION"
                 token:
                   type: string
                   example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
                 data:
                   type: object
                   required:
+                    - scope
                     - castle_id
                   properties:
+                    scope:
+                      type: string
+                      enum: [castle]
                     castle_id:
                       type: integer
                       minimum: 1
@@ -176,16 +256,30 @@ paths:
       responses:
         '200':
           description: Trả về câu hỏi chiếm thành
+        '400':
+          description: Yêu cầu sai hoặc trận chưa chạy hay đã hết hạn.
+        '401':
+          description: Phiên xác thực không hợp lệ.
         '403':
-          description: Lâu đài vẫn còn giáp thủ, phải phá hủy giáp trước khi chiếm
-        '409':
-          description: Lâu đài đã thuộc về đội của bạn
+          description: Người chơi không thuộc đội đang tham gia trận.
+        '462':
+          description: Thành vẫn còn tường (CASTLE_DEFENDED).
+          content:
+            application/json:
+              example: {"status": 462, "msg": "Destroy the remaining walls to open the question.", "data": {"reason": "CASTLE_DEFENDED"}}
+        '466':
+          description: Đội gửi lệnh đang sở hữu thành (OWN_CASTLE).
+        '500':
+          description: Lỗi nội bộ (INTERNAL_ERROR nếu do handler TV4 trả).
+        '560':
+          description: Dữ liệu câu hỏi lâu đài chưa sẵn sàng (CASTLE_UNAVAILABLE).
 
-  /cmd/SUBMIT_CASTLE_ANSWER:
+  /cmd/SUBMIT_ANSWER/castle:
     post:
       tags:
         - TV4 - Combat & Castle
-      summary: Nộp đáp án chiếm lâu đài (SUBMIT_CASTLE_ANSWER)
+      summary: Nộp đáp án chiếm lâu đài (SUBMIT_ANSWER)
+      description: Gửi SUBMIT_ANSWER với data.scope là castle.
       operationId: submitCastleAnswer
       requestBody:
         required: true
@@ -200,26 +294,56 @@ paths:
               properties:
                 cmd:
                   type: string
-                  example: "SUBMIT_CASTLE_ANSWER"
+                  example: "SUBMIT_ANSWER"
                 token:
                   type: string
                   example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
                 data:
                   type: object
                   required:
+                    - scope
                     - castle_id
                     - question_id
                     - answer
                   properties:
+                    scope:
+                      type: string
+                      enum: [castle]
                     castle_id:
                       type: integer
                       example: 1
                     question_id:
-                      type: integer
-                      example: 45
+                      type: string
+                      example: "castle:1:45"
                     answer:
                       type: integer
+                      minimum: 0
+                      maximum: 3
                       example: 2
       responses:
         '200':
-          description: Kết quả giải câu đố chiếm thành
+          description: Kết quả chấm đáp án. Nếu trả lời sai, correct và captured đều là false.
+          content:
+            application/json:
+              example: {"status": 200, "msg": "Incorrect answer. Try again.", "data": {"correct": false, "captured": false}}
+        '400':
+          description: Yêu cầu sai hoặc trận chưa chạy hay đã hết hạn.
+        '401':
+          description: Phiên xác thực không hợp lệ.
+        '403':
+          description: Người chơi không thuộc đội đang tham gia trận.
+        '460':
+          description: ID câu hỏi không khớp lượt đang mở (STALE_QUESTION).
+        '461':
+          description: Đội khác đã chiếm thành trong đúng lượt này (CASTLE_ALREADY_CAPTURED).
+          content:
+            application/json:
+              example: {"status": 461, "msg": "Another team already captured the castle this round. Open the new question.", "data": {"reason": "CASTLE_ALREADY_CAPTURED"}}
+        '462':
+          description: Thành vẫn còn tường (CASTLE_DEFENDED).
+        '466':
+          description: Đội gửi lệnh đang sở hữu thành (OWN_CASTLE).
+        '500':
+          description: Lỗi nội bộ (INTERNAL_ERROR nếu do handler TV4 trả).
+        '560':
+          description: Dữ liệu câu hỏi lâu đài chưa sẵn sàng (CASTLE_UNAVAILABLE).

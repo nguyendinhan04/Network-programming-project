@@ -19,6 +19,7 @@ info:
     - **Events (Push Broadcasts):** Sửa và bổ sung API tại [events.yaml](./events.yaml)
     
     Mỗi API lệnh (`cmd`) được ánh xạ thành một HTTP POST ảo `/cmd/<TÊN_LỆNH>`.
+    Với câu hỏi lâu đài, hậu tố `/castle` phân biệt nhánh `data.scope = "castle"` trong tài liệu.
   version: 2.0.0
   contact:
     name: Castle Wars Team (IT4062 - HUST)
@@ -93,16 +94,16 @@ paths:
     $ref: './economy.yaml#/paths/~1cmd~1GET_RESOURCES'
 
   # TV4 - Combat & Castle
-  /cmd/GET_CASTLE_STATUS:
-    $ref: './combat.yaml#/paths/~1cmd~1GET_CASTLE_STATUS'
-  /cmd/DEFEND_CASTLE:
-    $ref: './combat.yaml#/paths/~1cmd~1DEFEND_CASTLE'
+  /cmd/GET_CASTLE_INFO:
+    $ref: './combat.yaml#/paths/~1cmd~1GET_CASTLE_INFO'
+  /cmd/EQUIP_DEFENSE:
+    $ref: './combat.yaml#/paths/~1cmd~1EQUIP_DEFENSE'
   /cmd/ATTACK_CASTLE:
     $ref: './combat.yaml#/paths/~1cmd~1ATTACK_CASTLE'
-  /cmd/CASTLE_QUESTION:
-    $ref: './combat.yaml#/paths/~1cmd~1CASTLE_QUESTION'
-  /cmd/SUBMIT_CASTLE_ANSWER:
-    $ref: './combat.yaml#/paths/~1cmd~1SUBMIT_CASTLE_ANSWER'
+  /cmd/GET_QUESTION/castle:
+    $ref: './combat.yaml#/paths/~1cmd~1GET_QUESTION~1castle'
+  /cmd/SUBMIT_ANSWER/castle:
+    $ref: './combat.yaml#/paths/~1cmd~1SUBMIT_ANSWER~1castle'
 
   # Server Push Events
   /events/RESOURCE_TICK:

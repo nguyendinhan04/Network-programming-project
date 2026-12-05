@@ -91,6 +91,15 @@ int main(void) {
     assert(first <= now + TICK_INTERVAL_SEC + 1);
     printf("open wood schedules +30s\n");
 
+    submit(&session, "{\"scope\":\"mine\",\"question_id\":\"mine-1-wood\",\"answer\":2}");
+    drain(sv[1]);
+    assert(a->mines[0].has_target == 1);
+    assert(a->mines[0].miner_idx == 0);
+    assert(a->mines[1].has_target == 1);
+    assert(a->mines[1].miner_idx == 0);
+    assert(a->mines[1].next_yield_at == first);
+    printf("one player keeps a second site\n");
+
     submit(&session, "{\"scope\":\"mine\",\"question_id\":\"mine-2-wood\",\"answer\":3}");
     drain(sv[1]);
     assert(a->mines[1].next_yield_at == first);

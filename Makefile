@@ -8,20 +8,47 @@ CC      = gcc
 CFLAGS  = -Wall -Wextra -pthread -g -Icommon -Iserver -Iclient
 LIBS    = -lsqlite3 -lpthread
 
-# Raylib is linked into the client only. The server does not use it.
+# ---------------------------------------------------------------------------
+# Raylib – linked into the client only. The server does not use it.
+#
+# Option A (recommended on Ubuntu): install from source into /usr/local
+#   Then pkg-config raylib will work automatically.
+#
+# Option B: point RAYLIB_DIR at the extracted pre-built package, e.g.:
+#   make client RAYLIB_DIR=/home/user/raylib-5.0_linux_amd64
+#
+# Option C (pre-built in system paths, e.g. Ubuntu 23.04+):
+#   sudo apt install libraylib-dev  → pkg-config works automatically.
+# ---------------------------------------------------------------------------
 UNAME_S := $(shell uname -s)
+
 ifeq ($(UNAME_S),Darwin)
+  # macOS – Homebrew
   RAYLIB_PREFIX := $(shell brew --prefix raylib 2>/dev/null)
   ifeq ($(RAYLIB_PREFIX),)
     RAYLIB_PREFIX := /opt/homebrew
   endif
   RAYLIB_CFLAGS := -I$(RAYLIB_PREFIX)/include
-  RAYLIB_LIBS   := -L$(RAYLIB_PREFIX)/lib -lraylib -framework OpenGL -framework Cocoa -framework IOKit -framework CoreVideo
+  RAYLIB_LIBS   := -L$(RAYLIB_PREFIX)/lib -lraylib \
+                   -framework OpenGL -framework Cocoa \
+                   -framework IOKit -framework CoreVideo
+
+else ifdef RAYLIB_DIR
+  # Linux – manual pre-built directory (Option B)
+  RAYLIB_CFLAGS := -I$(RAYLIB_DIR)/include
+  RAYLIB_LIBS   := -L$(RAYLIB_DIR)/lib -lraylib -lGL -lm -ldl -lrt -lX11
+
 else
-  RAYLIB_CFLAGS := $(shell pkg-config --cflags raylib 2>/dev/null)
-  RAYLIB_LIBS   := $(shell pkg-config --libs raylib 2>/dev/null)
-  ifeq ($(strip $(RAYLIB_LIBS)),)
-    RAYLIB_LIBS := -lraylib -lGL -lm -ldl -lrt -lX11
+  # Linux – try pkg-config first, then fall back to system paths (Option A/C)
+  _PKG_CFLAGS := $(shell pkg-config --cflags raylib 2>/dev/null)
+  _PKG_LIBS   := $(shell pkg-config --libs   raylib 2>/dev/null)
+  ifneq ($(strip $(_PKG_LIBS)),)
+    RAYLIB_CFLAGS := $(_PKG_CFLAGS)
+    RAYLIB_LIBS   := $(_PKG_LIBS)
+  else
+    # Last resort: assume Raylib headers/libs are in system default paths
+    RAYLIB_CFLAGS :=
+    RAYLIB_LIBS   := -lraylib -lGL -lm -ldl -lrt -lX11
   endif
 endif
 

@@ -34,8 +34,6 @@ client/ui/screen_game.c
 
 Thread nhận ghi snapshot. Thread cửa sổ copy một lần mỗi frame rồi mới vẽ. Không gọi `Draw*` từ thread nhận.
 
-Chỗ chưa nối grep được bằng `TODO(ui-wire)` và chữ `NOT WIRED` trên màn hình.
-
 ## Đã nối
 
 Ba lệnh này dùng đúng field client terminal đang gửi. `token` vẫn do `client_send_command` gắn vào, trừ `LOGIN` và `REGISTER`.
@@ -48,52 +46,26 @@ Ba lệnh này dùng đúng field client terminal đang gửi. `token` vẫn do 
 
 Mất kết nối thì toast `Disconnected from server.` Client không tự nối lại.
 
-## Chưa nối
+## Màn chơi
 
-Nút vẫn bấm được. Bấm thì chỉ hiện toast `NOT WIRED: ...` và không gửi gì. Ô tài nguyên hiện `--`, ô mỏ và lâu đài hiện `No data`, vì cờ `*_known` trong `ClientView` đang là 0. Đừng đổi các cờ đó thành 1 khi chưa parse payload, nếu không số 0 sẽ trông như trận thật.
+Đã nối. Reply không kèm tên lệnh, nên client giữ một request đang chờ trong `view_begin_command`. Event không chiếm lượt đó.
 
-### Lobby
-
-`server/modules/team.c` còn hàm rỗng, gửi xuống sẽ không có reply.
-
-| Chỗ trên UI | Lệnh cần gắn sau |
-|---|---|
-| Refresh | `LIST_TEAMS` |
-| Dòng Members | `LIST_MEMBERS` |
-| Create team | `CREATE_TEAM`, field `data.team_name` |
-| Ready | `TOGGLE_READY` |
-| Start match | `START_GAME` |
-| Preview match | Không có lệnh. Chỉ đổi màn hình local |
-
-Chưa có nút, handler cũng đang là stub: `INVITE_PLAYER`, `REQUEST_JOIN`, `APPROVE_JOIN`, `RESPOND_INVITE`, `LEAVE_TEAM`, `KICK_MEMBER`, `DISBAND_TEAM`.
-
-### Màn chơi
+Khi vào trận, cửa sổ gửi `GET_RESOURCES` rồi `GET_CASTLE_INFO`. `RESOURCE_TICK` và `MINE_UPDATE` cập nhật snapshot trên thread nhận. `MATCH_RESULT` giữ màn chơi và hiện hạng do server gửi, thứ tự vàng, sắt, đá, gỗ. Nút Back to lobby mới về lobby, không gửi lệnh rời trận.
 
 | Chỗ trên UI | Lệnh hoặc event |
 |---|---|
-| Thanh Wood / Stone / Iron / Gold | `GET_RESOURCES`, rồi `RESOURCE_TICK` |
-| Shop, cột Owned, nút Buy | `GET_RESOURCES` (`my_stock`), `BUY_ITEM` với `data.item` |
-| Ranks | `GET_RESOURCES` (`teams`), `RESOURCE_TICK`, `MATCH_RESULT` |
-| Ô mỏ, Ask question | `GET_QUESTION` với `scope = "mine"` |
-| Answer 0..3 | `SUBMIT_ANSWER` |
-| Trạng thái ô mỏ | `MINE_UPDATE` |
-| Ô lâu đài, Equip, Attack | `GET_CASTLE_INFO`, `EQUIP_DEFENSE`, `ATTACK_CASTLE` |
-| Mở màn chơi khi trận bắt đầu | event `GAME_STARTED` |
+| Thanh Wood / Stone / Iron / Gold và `+delta` | `GET_RESOURCES`, `RESOURCE_TICK` |
+| Shop, cột Owned, nút Buy | `my_stock`, `BUY_ITEM` với `data.item` |
+| Ranks | `teams` trong `GET_RESOURCES` và `RESOURCE_TICK` |
+| Ask question | `GET_QUESTION`, `scope = "mine"` |
+| Nút đáp án | `SUBMIT_ANSWER`, `question_id`, `answer` |
+| Ô mỏ | `my_mines`, rồi `MINE_UPDATE` |
+| Kết trận | `MATCH_RESULT` |
+| Chủ thành và lớp phòng thủ từ ngoài vào trong | `GET_CASTLE_INFO`, `CASTLE_UPDATED`, `CASTLE_OCCUPIED` |
+| Equip wall và Attack outer wall | `EQUIP_DEFENSE` hoặc `ATTACK_CASTLE` với `castle_id`, `item` và `expected_revision` |
+| Câu hỏi chiếm thành | `GET_QUESTION` và `SUBMIT_ANSWER` với `scope = "castle"` và `castle_id` |
 
-Event tới client thì `view_on_message` chỉ toast `NOT WIRED: event <tên>` rồi bỏ payload. Các event đó gồm `GAME_STARTED`, `RESOURCE_TICK`, `MINE_UPDATE`, `MATCH_RESULT`, `CASTLE_OCCUPIED`, `TEAM_UPDATE`, `TEAM_INVITE`, `JOIN_REQUEST`.
-
-Câu hỏi lâu đài (`scope = "castle"`) vẫn do TV4 trả 500. Chưa gắn.
-
-Back trên màn chơi chỉ quay lại Lobby trên máy mình. Không có lệnh rời trận.
-
-## Cách gắn sau
-
-1. Giữ nguyên tên field trong `API.md` và `protocol.h`.
-2. Thay toast `NOT WIRED` bằng `client_send_command`. Nhớ `view_begin_command` trước khi gửi, vì reply không echo tên lệnh.
-3. Trong `view_on_message`, nhánh `g_pending` đang có comment `TODO(ui-wire)`. Parse `data` vào `ClientView` rồi đặt `resources_known`, `stock_known`, `teams_known`, `mines_known`, `castles_known`.
-4. `GAME_STARTED` thì `view_set_screen(SCREEN_GAME)`.
-5. Bảng giá trong `screen_game.c` chỉ để hiện. Giá thật vẫn là bảng trong `economy.c`. Tên item gửi đi là `fence`, `wood_wall`, `stone_wall`, `legend_wall`, `ballista`, `catapult`, `cannon`.
-6. Hạng trên UI đã sort theo vàng, sắt, đá, gỗ, cùng cách với `MATCH_RESULT`. Hai đội bằng cả bốn thì cùng hạng, đội sau nhảy số.
+Chọn một ô lâu đài để mở chi tiết. Với thành của đội mình, chọn tường rồi bấm **Equip wall**. Với thành đối phương còn tường, chọn vũ khí rồi bấm **Attack outer wall**. Khi thành chưa có tường và thuộc đội khác hoặc còn trung lập, bấm **Open capture question** rồi chọn đáp án. Bấm **Refresh stock** để đọc lại kho sau khi đồng đội mua hoặc dùng vật phẩm.
 
 ## Bố cục màn chơi
 

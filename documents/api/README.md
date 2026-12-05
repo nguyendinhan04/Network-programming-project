@@ -31,7 +31,7 @@ documents/api/
 | **TV1: Auth & Session** | `documents/api/auth.yaml` | `REGISTER`, `LOGIN`, `LOGOUT`, quản lý token session |
 | **TV2: Lobby & Team** | `documents/api/lobby_team.yaml` | Lobby: `LIST_LOBBIES`, `CREATE_LOBBY`, `JOIN_LOBBY`, `LEAVE_LOBBY`; Team: `CREATE_TEAM`, `DISBAND_TEAM`, `LIST_TEAMS`, `LIST_MEMBERS`, `REQUEST_JOIN`, `APPROVE_JOIN`, `INVITE_PLAYER`, `RESPOND_INVITE`, `LEAVE_TEAM`, `KICK_MEMBER`, `TOGGLE_READY` |
 | **TV3: Economy & Resources** | `documents/api/economy.yaml` | `START_GAME`, `GET_QUESTION`, `SUBMIT_ANSWER`, `BUY_ITEM`, `GET_RESOURCES` |
-| **TV4: Castle & Combat** | `documents/api/combat.yaml` | `GET_CASTLE_STATUS`, `DEFEND_CASTLE`, `ATTACK_CASTLE`, `CASTLE_QUESTION`, `SUBMIT_CASTLE_ANSWER` |
+| **TV4: Castle & Combat** | `documents/api/combat.yaml` | `GET_CASTLE_INFO`, `EQUIP_DEFENSE`, `ATTACK_CASTLE`, `GET_QUESTION` và `SUBMIT_ANSWER` với `scope = "castle"` |
 | **Chung: Server Push Events**| `documents/api/events.yaml` | `RESOURCE_TICK`, `CASTLE_OCCUPIED`, `LOBBY_UPDATED`, `GAME_OVER`, ... |
 
 ### Mô hình và trạng thái triển khai TV2

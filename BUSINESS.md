@@ -31,7 +31,7 @@ Trong lúc một bãi đang ra tài nguyên, người chơi vẫn mua đồ, g�
 
 | Thực thể | Giới hạn | Ý nghĩa |
 |---|---|---|
-| Người chơi | Một tài khoản, một đội | Được khai thác tối đa **1 bãi** tại một thời điểm |
+| Người chơi | Một tài khoản, một đội | Được khai thác nhiều bãi cùng lúc. Mỗi bãi vẫn chỉ một người |
 | Đội | Tối đa 3 thành viên | Tài nguyên và kho đồ là của đội |
 | Bãi khai thác | 6 bản sao / đội | Một bãi chỉ khai thác **một** loại tài nguyên tại một thời điểm |
 | Lâu đài | 3, dùng chung | Có chủ hoặc trung lập, một câu hỏi hiện tại, nhiều lớp phòng thủ |
@@ -63,13 +63,14 @@ Cả 6 bãi dùng **đúng 18 câu**, giống nhau cho mọi đội và **không
 
 Ngân hàng lâu đài là một bộ khác, nhiều câu hơn, và được rút câu mới mỗi lần đổi chủ.
 
-### 3.2. Một người, một bãi, một loại tài nguyên
+### 3.2. Một người nhiều bãi, một bãi một người, một loại tài nguyên
 
 1. Người chơi chọn một bãi chưa có ai trong đội khai thác và chưa bị khóa.
 2. Chọn một loại (gỗ, đá hoặc sắt) và trả lời câu của loại đó trên bãi đó.
 3. Đúng: bãi đặt mục tiêu đúng loại đó. Suất đầu cộng sau 30 giây, rồi cứ 30 giây một suất cho **đội**.
-4. Người đó đang gắn với bãi này. Không được mở thêm bãi thứ hai khi bãi này còn đang khai thác.
-5. Một bãi không ra hai loại cùng lúc. Không có chuyện giữ cả gỗ lẫn sắt trên cùng một bãi.
+4. Người đó được mở thêm bãi khác còn trống. Mỗi bãi giữ `miner_idx` và `next_yield_at` của riêng mình. Mở bãi thứ hai không dừng bãi thứ nhất.
+5. Một bãi chỉ một người tại một thời điểm. Đồng đội không nộp câu vào bãi người này đang giữ.
+6. Một bãi không ra hai loại cùng lúc. Không có chuyện giữ cả gỗ lẫn sắt trên cùng một bãi.
 
 Đang ra gỗ mà muốn sang sắt: trả lời câu sắt của chính bãi đó.
 
@@ -82,7 +83,7 @@ Sai ở bãi nào thì khóa **bãi đó** trong **2 phút**.
 
 - Trong 2 phút bãi không nhận câu trả lời và không sinh tài nguyên.
 - Hết 2 phút bãi về trống. Muốn đào lại thì trả lời đúng một câu của bãi đó.
-- Người vừa làm sai được chuyển sang một bãi khác còn trống và chưa khóa.
+- Các bãi khác người đó đang giữ vẫn chạy. Người đó cũng mở thêm một bãi trống, chưa khóa.
 - Hai người còn lại không bị ảnh hưởng. Họ vẫn đào bãi của họ.
 - Người chơi không bị khóa mua đồ, bắn thành hay trả lời câu lâu đài.
 
@@ -272,7 +273,7 @@ Năm lệnh đã gắn trong `server/router.c`: `START_GAME`, `GET_QUESTION`, `S
 |---|---|
 | Mỏ của ai | Mỗi đội một bộ 6 bãi. Không cướp mỏ đối thủ |
 | Một bãi ra mấy loại | Đúng một loại. Đổi loại thì loại cũ ngừng |
-| Một người mấy bãi | Một bãi khi bãi đó đang khai thác. Bãi khóa thì được nhận một bãi trống khác |
+| Một người mấy bãi | Nhiều bãi cùng lúc. Mỗi bãi một người. Sai chỉ khóa bãi vừa nộp |
 | 18 câu mỏ | Cố định, giống nhau mọi đội, không đổi sau khi trả lời |
 | Câu lâu đài | Một câu hiện tại / lâu đài, rút từ ngân hàng riêng. Chiếm xong thì đổi câu ngay |
 | Hai đội nộp đúng cùng lúc | Đội server xử lý trước chiếm. Đội sau bị từ chối vì câu đã đổi |
@@ -371,7 +372,7 @@ Xin câu:
 {"scope": "mine", "site_id": 1, "resource": "wood"}
 ```
 
-`resource` là `wood`, `stone` hoặc `iron`. Được lấy câu khi bãi không khóa, và hoặc người này đang giữ bãi đó, hoặc người này chưa giữ bãi nào và bãi chưa có đồng đội giữ.
+`resource` là `wood`, `stone` hoặc `iron`. Được lấy câu khi bãi không khóa, và bãi đang trống hoặc chính người này đang giữ. Đang giữ bãi khác không cản.
 
 ```json
 {
@@ -384,7 +385,7 @@ Xin câu:
 }
 ```
 
-400 khi thiếu field hoặc `resource` lạ. 403 khi bãi đang khóa, `data` kèm `unlock_at`. 409 khi người này đang giữ bãi khác, hoặc đồng đội đang giữ bãi này.
+400 khi thiếu field hoặc `resource` lạ. 403 khi bãi đang khóa, `data` kèm `unlock_at`. 409 khi đồng đội đang giữ bãi này.
 
 Nộp đáp án:
 
