@@ -116,6 +116,8 @@ paths:
     $ref: './events.yaml#/paths/~1events~1JOIN_REQUEST'
   /events/JOIN_REQUEST_RESULT:
     $ref: './events.yaml#/paths/~1events~1JOIN_REQUEST_RESULT'
+  /events/JOIN_REQUEST_CANCELLED:
+    $ref: './events.yaml#/paths/~1events~1JOIN_REQUEST_CANCELLED'
   /events/TEAM_INVITE:
     $ref: './events.yaml#/paths/~1events~1TEAM_INVITE'
   /events/TEAM_INVITE_RESULT:
@@ -138,7 +140,7 @@ components:
         msg:
           type: string
           description: Thông báo chi tiết
-          example: "Thanh cong"
+          example: "Success"
         data:
           type: object
           nullable: true

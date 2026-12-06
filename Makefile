@@ -90,7 +90,7 @@ CLI_OBJS = $(CLI_SRCS:.c=.o)
 
 $(CLI_OBJS): CFLAGS += $(RAYLIB_CFLAGS)
 
-.PHONY: all server client clean test_rb test_logger test_db test_session test_router test_team test_yield test_view_game
+.PHONY: all server client clean test_rb test_logger test_db test_session test_router test_team test_yield test_client_view
 
 all: server client
 
@@ -137,10 +137,10 @@ test_yield: $(BIN_DIR) $(filter-out server/main.c, $(SRV_SRCS)) tests/test_yield
 	@echo ">>> Running Per-Lobby Economy Unit Tests:"
 	./$(BIN_DIR)/test_yield
 
-test_view_game: $(BIN_DIR) client/ui/view.c common/cJSON.c tests/test_view_game.c
-	$(CC) $(CFLAGS) -Icommon -Iclient/ui client/ui/view.c common/cJSON.c tests/test_view_game.c -o $(BIN_DIR)/test_view_game $(LIBS)
-	@echo ">>> Running In-Game View Tests:"
-	./$(BIN_DIR)/test_view_game
+test_client_view: $(BIN_DIR) client/ui/view.c common/cJSON.c tests/test_client_view.c
+	$(CC) $(CFLAGS) -Icommon -Iclient client/ui/view.c common/cJSON.c tests/test_client_view.c -o $(BIN_DIR)/test_client_view -lpthread
+	@echo ">>> Running Client Team Roster Tests:"
+	./$(BIN_DIR)/test_client_view
 
 $(BIN_DIR):
 	mkdir -p $(BIN_DIR)

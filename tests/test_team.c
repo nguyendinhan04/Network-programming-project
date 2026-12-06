@@ -81,6 +81,17 @@ static void assert_join_request_result(int fd, int expected_accepted) {
     cJSON_Delete(json);
 }
 
+static void assert_join_request_cancelled(int fd, int expected_request_id) {
+    cJSON *json = read_json(fd);
+    cJSON *event = cJSON_GetObjectItem(json, "event");
+    cJSON *payload = cJSON_GetObjectItem(json, "payload");
+    cJSON *request_id = payload ? cJSON_GetObjectItem(payload, "request_id") : NULL;
+    assert(event && cJSON_IsString(event));
+    assert(strcmp(event->valuestring, EVENT_JOIN_REQUEST_CANCELLED) == 0);
+    assert(request_id && request_id->valueint == expected_request_id);
+    cJSON_Delete(json);
+}
+
 static void assert_team_invite_result(int fd, int expected_accepted) {
     cJSON *json = read_json(fd);
     cJSON *event = cJSON_GetObjectItem(json, "event");
@@ -166,6 +177,16 @@ int main(void) {
     assert(alice.session->team_id > 0);
     assert(alice.session->role == ROLE_LEADER);
 
+    call_handler(handle_create_lobby, charlie.session,
+                 "{\"lobby_name\":\" alpha \",\"team_name\":\"Unique team\"}");
+    assert_response(charlie.peer_fd, STATUS_CONFLICT);
+    assert(charlie.session->lobby_id == -1);
+
+    call_handler(handle_create_lobby, charlie.session,
+                 "{\"lobby_name\":\"Beta\",\"team_name\":\" dragon \"}");
+    assert_response(charlie.peer_fd, STATUS_CONFLICT);
+    assert(charlie.session->lobby_id == -1);
+
     char join_lobby_data[64];
     snprintf(join_lobby_data, sizeof(join_lobby_data), "{\"lobby_id\":%d}", lobby_id + 1);
     call_handler(handle_join_lobby, bob.session, join_lobby_data);
@@ -179,6 +200,11 @@ int main(void) {
     call_handler(handle_join_lobby, charlie.session, join_lobby_data);
     assert_response(charlie.peer_fd, STATUS_OK);
     drain_lobby_updates(&alice, &bob, &charlie);
+
+    call_handler(handle_create_team, bob.session,
+                 "{\"team_name\":\" dragon \"}");
+    assert_response(bob.peer_fd, STATUS_CONFLICT);
+    assert(bob.session->team_id == -1);
 
     assert(alice.session->state == STATE_IN_TEAM);
     assert(alice.session->role == ROLE_LEADER);
@@ -218,8 +244,26 @@ int main(void) {
     call_handler(handle_request_join, charlie.session, "{\"team_id\":1}");
     assert_event(alice.peer_fd, EVENT_JOIN_REQUEST);
     assert_response(charlie.peer_fd, STATUS_OK);
+
+    call_handler(handle_leave_lobby, charlie.session, "{}");
+    drain_lobby_updates(&alice, &bob, &charlie);
+    assert_response(charlie.peer_fd, STATUS_OK);
+    assert_join_request_result(charlie.peer_fd, 0);
+    assert_join_request_cancelled(alice.peer_fd, 2);
+
+    call_handler(handle_join_lobby, charlie.session, join_lobby_data);
+    assert_response(charlie.peer_fd, STATUS_OK);
+    drain_lobby_updates(&alice, &bob, &charlie);
     call_handler(handle_approve_join, alice.session,
-                 "{\"request_id\":2,\"accept\":false}");
+                 "{\"request_id\":2,\"accept\":true}");
+    assert_response(alice.peer_fd, STATUS_CONFLICT);
+    assert(charlie.session->team_id == -1);
+
+    call_handler(handle_request_join, charlie.session, "{\"team_id\":1}");
+    assert_event(alice.peer_fd, EVENT_JOIN_REQUEST);
+    assert_response(charlie.peer_fd, STATUS_OK);
+    call_handler(handle_approve_join, alice.session,
+                 "{\"request_id\":3,\"accept\":false}");
     assert_response(alice.peer_fd, STATUS_OK);
     assert_join_request_result(charlie.peer_fd, 0);
     assert(charlie.session->team_id == -1);
@@ -236,8 +280,30 @@ int main(void) {
     assert_event(charlie.peer_fd, EVENT_TEAM_INVITE);
     assert_response(alice.peer_fd, STATUS_OK);
 
+    int current_lobby_id = charlie.session->lobby_id;
+    char leave_lobby_data[64];
+    snprintf(leave_lobby_data, sizeof(leave_lobby_data), "{\"lobby_id\":%d}",
+             current_lobby_id);
+    call_handler(handle_leave_lobby, charlie.session, "{}");
+    drain_lobby_updates(&alice, &bob, &charlie);
+    assert_response(charlie.peer_fd, STATUS_OK);
+    assert(charlie.session->lobby_id == -1);
+
+    call_handler(handle_join_lobby, charlie.session, leave_lobby_data);
+    assert_response(charlie.peer_fd, STATUS_OK);
+    drain_lobby_updates(&alice, &bob, &charlie);
+
     call_handler(handle_respond_invite, charlie.session,
                  "{\"invite_id\":2,\"accept\":true}");
+    assert_response(charlie.peer_fd, STATUS_CONFLICT);
+    assert(charlie.session->team_id == -1);
+
+    call_handler(handle_invite_player, alice.session, "{\"username\":\"charlie\"}");
+    assert_event(charlie.peer_fd, EVENT_TEAM_INVITE);
+    assert_response(alice.peer_fd, STATUS_OK);
+
+    call_handler(handle_respond_invite, charlie.session,
+                 "{\"invite_id\":3,\"accept\":true}");
     assert_response(charlie.peer_fd, STATUS_OK);
     assert_team_invite_result(alice.peer_fd, 1);
     drain_team_updates(&alice, &bob, &charlie);
@@ -278,9 +344,15 @@ int main(void) {
     assert(bob.session->role == ROLE_LEADER);
     assert(strcmp(g_game_state.lobbies[0].owner_username, "bob") == 0);
 
+    call_handler(handle_request_join, charlie.session, "{\"team_id\":1}");
+    assert_event(bob.peer_fd, EVENT_JOIN_REQUEST);
+    assert_response(charlie.peer_fd, STATUS_OK);
+
     call_handler(handle_disband_team, bob.session, "{}");
     drain_lobby_updates(&alice, &bob, &charlie);
     assert_response(bob.peer_fd, STATUS_OK);
+    assert_join_request_result(charlie.peer_fd, 0);
+    assert_join_request_cancelled(bob.peer_fd, 4);
     assert(g_game_state.team_count == 0);
     assert(bob.session->state == STATE_LOBBY);
     assert(bob.session->team_id == -1);

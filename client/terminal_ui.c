@@ -13,19 +13,19 @@ void tui_print_header(void) {
     printf(ANSI_BOLD ANSI_CYAN);
     printf("╔════════════════════════════════════════════════════════════════╗\n");
     printf("║          CASTLE WARS & RESOURCE MINING — IT4062 / HUST         ║\n");
-    printf("║    TCP Client Terminal — Chien thuat giai do & chiem thanh     ║\n");
+    printf("║    TCP Client Terminal — Resource mining and castle warfare    ║\n");
     printf("╚════════════════════════════════════════════════════════════════╝\n");
     printf(ANSI_RESET);
-    printf(ANSI_YELLOW "Go 'help' de xem danh sach cac lenh ho tro.\n" ANSI_RESET);
+    printf(ANSI_YELLOW "Type 'help' to see the list of supported commands.\n" ANSI_RESET);
 }
 
 void tui_print_dashboard(int is_running) {
     printf(ANSI_BOLD ANSI_BLUE);
     printf("┌────────────────────────────────────────────────────────────────┐\n");
-    printf("│                      BANG DIEU KHIEN TRAN DAU                  │\n");
+    printf("│                         MATCH DASHBOARD                        │\n");
     printf("├────────────────────────────────────────────────────────────────┤\n");
-    printf("│ Trang thai: %s                                          │\n",
-           is_running ? ANSI_GREEN "DANG DIEN RA" ANSI_BLUE : ANSI_YELLOW "DANG O PHONG CHO" ANSI_BLUE);
+    printf("│ Status: %s                                            │\n",
+           is_running ? ANSI_GREEN "IN PROGRESS" ANSI_BLUE : ANSI_YELLOW "IN LOBBY" ANSI_BLUE);
     printf("└────────────────────────────────────────────────────────────────┘\n");
     printf(ANSI_RESET);
 }

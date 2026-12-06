@@ -1,7 +1,7 @@
 // =============================================================================
 // File   : client/ui/ui.h
-// Purpose: Window loop and the three screens. The window thread sends
-//          commands. The receiver thread only updates the snapshot.
+// Purpose: Window loop and the three screens. UI actions are sent through
+//          the command helpers below.
 // =============================================================================
 
 #ifndef UI_H
@@ -20,6 +20,7 @@ void ui_create_lobby(const char *lobby_name, const char *team_name);
 void ui_join_lobby(int lobby_id);
 void ui_leave_lobby(void);
 void ui_list_teams(void);
+void ui_list_members(int team_id);
 void ui_create_team(const char *name);
 void ui_request_join(int team_id);
 void ui_approve_join(int request_id, int accept);
@@ -27,6 +28,7 @@ void ui_invite_player(const char *username);
 void ui_respond_invite(int invite_id, int accept);
 void ui_leave_team(void);
 void ui_disband_team(void);
+void ui_kick_member(const char *username);
 void ui_toggle_ready(int ready);
 void ui_start_game(void);
 int  ui_get_resources(void);

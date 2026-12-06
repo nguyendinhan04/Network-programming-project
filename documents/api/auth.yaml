@@ -47,7 +47,7 @@ paths:
                 $ref: './openapi.yaml#/components/schemas/BaseResponse'
               example:
                 status: 200
-                msg: "Dang ky tai khoan thanh cong"
+                msg: "Account registered successfully"
                 data: null
         '400':
           description: Thiếu thông tin username/password hoặc không đúng định dạng
@@ -101,7 +101,7 @@ paths:
                     example: 200
                   msg:
                     type: string
-                    example: "Dang nhap thanh cong"
+                    example: "Logged in successfully"
                   data:
                     type: object
                     properties:
@@ -164,7 +164,7 @@ paths:
                 $ref: './openapi.yaml#/components/schemas/BaseResponse'
               example:
                 status: 200
-                msg: "Dang xuat thanh cong"
+                msg: "Logged out successfully"
                 data: null
         '401':
           description: Token không hợp lệ hoặc phiên làm việc đã hết hạn

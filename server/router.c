@@ -66,8 +66,8 @@ void router_dispatch(ClientSession *session, cJSON *request) {
     cJSON *cmd_item = cJSON_GetObjectItem(request, "cmd");
     if (!cmd_item || !cJSON_IsString(cmd_item)) {
         log_event(LOG_WARNING, session->client_ip, session->username,
-                  "Yeu cau bi tu choi: Thieu hoac sai dinh dang truong 'cmd'");
-        send_response(session, STATUS_BAD_REQUEST, "The request must contain a valid 'cmd' field", NULL);
+                  "Request rejected: missing or invalid 'cmd' field");
+        send_response(session, STATUS_BAD_REQUEST, "A valid 'cmd' field is required", NULL);
         return;
     }
 
@@ -85,8 +85,8 @@ void router_dispatch(ClientSession *session, cJSON *request) {
     // Nếu không tìm thấy lệnh trong danh mục hỗ trợ
     if (!matched_route) {
         log_event(LOG_WARNING, session->client_ip, session->username,
-                  "Lenh khong hop le hoac chua duoc ho tro: %s", cmd_str);
-        send_response(session, STATUS_BAD_REQUEST, "Invalid or unknown command", NULL);
+                  "Invalid or unsupported command: %s", cmd_str);
+        send_response(session, STATUS_BAD_REQUEST, "Invalid or unsupported command", NULL);
         return;
     }
 
@@ -96,7 +96,7 @@ void router_dispatch(ClientSession *session, cJSON *request) {
     if (matched_route->require_auth) {
         if (session->state == STATE_UNAUTHENTICATED) {
             log_event(LOG_WARNING, session->client_ip, session->username,
-                      "Tu choi thuc thi: Lenh '%s' yeu cau phai dang nhap truoc", cmd_str);
+                      "Execution rejected: command '%s' requires login", cmd_str);
             send_response(session, STATUS_UNAUTHORIZED,
                           "You must log in before performing this action", NULL);
             return;
@@ -112,7 +112,7 @@ void router_dispatch(ClientSession *session, cJSON *request) {
             !token_session || token_session != session ||
             strcmp(tok_item->valuestring, session->token) != 0) {
             log_event(LOG_WARNING, session->client_ip, session->username,
-                      "Tu choi thuc thi: Token thieu, khong hop le hoac khong thuoc session");
+                      "Execution rejected: token is missing, invalid, or belongs to another session");
             send_response(session, STATUS_UNAUTHORIZED, "Invalid authentication token", NULL);
             return;
         }
@@ -122,9 +122,9 @@ void router_dispatch(ClientSession *session, cJSON *request) {
     if (matched_route->require_leader) {
         if (session->role != ROLE_LEADER) {
             log_event(LOG_WARNING, session->client_ip, session->username,
-                      "Tu choi thuc thi: Lenh '%s' yeu cau quyen Leader", cmd_str);
+                      "Execution rejected: command '%s' requires Leader privileges", cmd_str);
             send_response(session, STATUS_FORBIDDEN,
-                          "Only the team leader can perform this action", NULL);
+                          "Only the team Leader can perform this action", NULL);
             return;
         }
     }
@@ -137,7 +137,7 @@ void router_dispatch(ClientSession *session, cJSON *request) {
 
         if (!is_running) {
             log_event(LOG_WARNING, session->client_ip, session->username,
-                      "Tu choi thuc thi: Lenh '%s' chi duoc goi khi tran dau dang dien ra", cmd_str);
+                      "Execution rejected: command '%s' is only available during a match", cmd_str);
             send_response(session, STATUS_BAD_REQUEST,
                           "The match has not started or has already ended", NULL);
             return;
@@ -147,8 +147,8 @@ void router_dispatch(ClientSession *session, cJSON *request) {
     // 4. Kiểm tra tính sẵn sàng của Module (tránh crash khi tính năng đang code dở)
     if (matched_route->handler == NULL) {
         log_event(LOG_INFO, session->client_ip, session->username,
-                  "Lenh '%s' chua duoc implement boi module thanh vien", cmd_str);
-        send_response(session, STATUS_ERROR, "This feature is still in development", NULL);
+                  "Command '%s' has not been implemented by its module", cmd_str);
+        send_response(session, STATUS_ERROR, "This feature is not yet implemented", NULL);
         return;
     }
 

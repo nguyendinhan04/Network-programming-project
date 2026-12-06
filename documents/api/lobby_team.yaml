@@ -19,7 +19,7 @@ paths:
                 $ref: '#/components/schemas/BaseResponse'
               example:
                 status: 200
-                msg: "Danh sach Lobby"
+                msg: "Lobby list"
                 data:
                   lobbies:
                     - lobby_id: 3
@@ -54,7 +54,7 @@ paths:
                 $ref: '#/components/schemas/BaseResponse'
               example:
                 status: 200
-                msg: "Tao lobby thanh cong"
+                msg: "Lobby and team created successfully"
                 data:
                   lobby_id: 3
                   lobby_name: "Phong Dau 101"
@@ -74,6 +74,8 @@ paths:
           description: Tên Lobby không hợp lệ
         '401':
           description: Token thiếu hoặc không hợp lệ
+        '409':
+          description: Tên Lobby hoặc tên team đã tồn tại
 
   /cmd/JOIN_LOBBY:
     post:
@@ -94,7 +96,7 @@ paths:
                 $ref: '#/components/schemas/BaseResponse'
               example:
                 status: 200
-                msg: "Tham gia lobby thanh cong"
+                msg: "Joined the lobby successfully"
                 data:
                   lobby_id: 3
         '400':
@@ -128,7 +130,7 @@ paths:
                 $ref: '#/components/schemas/BaseResponse'
               example:
                 status: 200
-                msg: "Da roi lobby"
+                msg: "Left the lobby"
         '401':
           description: Token thiếu hoặc không hợp lệ
         '409':
@@ -155,7 +157,7 @@ paths:
                 $ref: '#/components/schemas/BaseResponse'
               example:
                 status: 200
-                msg: "Tao doi thanh cong"
+                msg: "Team created successfully"
                 data:
                   team_id: 12
                   team_name: "Phoenix"
@@ -170,7 +172,7 @@ paths:
         '401':
           description: Token thiếu hoặc không hợp lệ
         '409':
-          description: Người chơi đã thuộc team, Lobby đủ 8 team hoặc trận đã bắt đầu
+          description: Tên team đã tồn tại, người chơi đã thuộc team, Lobby đủ 8 team hoặc trận đã bắt đầu
 
   /cmd/DISBAND_TEAM:
     post:
@@ -214,7 +216,7 @@ paths:
                 $ref: '#/components/schemas/BaseResponse'
               example:
                 status: 200
-                msg: "Danh sach doi"
+                msg: "Team list"
                 data:
                   teams:
                     - team_id: 12
@@ -244,7 +246,7 @@ paths:
                 $ref: '#/components/schemas/BaseResponse'
               example:
                 status: 200
-                msg: "Danh sach thanh vien"
+                msg: "Team member list"
                 data:
                   team_id: 12
                   team_name: "Phoenix"
@@ -267,7 +269,7 @@ paths:
       tags:
         - TV2 - Lobby & Team
       summary: Gửi yêu cầu vào team (REQUEST_JOIN)
-      description: Người chưa thuộc team gửi yêu cầu; server gửi JOIN_REQUEST cho leader và JOIN_REQUEST_RESULT cho người yêu cầu khi yêu cầu được chấp nhận hoặc từ chối.
+      description: Người chưa thuộc team gửi yêu cầu; server gửi JOIN_REQUEST cho leader và JOIN_REQUEST_RESULT cho người yêu cầu khi yêu cầu được chấp nhận, từ chối hoặc bị hủy do người gửi rời Lobby hay team mục tiêu rời Lobby.
       operationId: requestJoin
       x-implementation-status: implemented
       requestBody:
@@ -281,7 +283,7 @@ paths:
                 $ref: '#/components/schemas/BaseResponse'
               example:
                 status: 200
-                msg: "Da gui yeu cau tham gia doi"
+                msg: "Join request sent"
                 data:
                   request_id: 27
         '400':
@@ -296,7 +298,7 @@ paths:
       tags:
         - TV2 - Lobby & Team
       summary: Duyệt hoặc từ chối yêu cầu vào team (APPROVE_JOIN)
-      description: Chỉ leader của team được quyết định yêu cầu; accept=true thêm người vào team.
+      description: Chỉ leader của team được quyết định yêu cầu; accept=true thêm người vào team. Yêu cầu đã bị hủy không thể được duyệt.
       operationId: approveJoin
       x-implementation-status: implemented
       requestBody:
@@ -318,7 +320,7 @@ paths:
       tags:
         - TV2 - Lobby & Team
       summary: Mời người chơi vào team (INVITE_PLAYER)
-      description: Chỉ leader được mời người đang online và chưa thuộc team; server gửi TEAM_INVITE cho người được mời và TEAM_INVITE_RESULT cho leader khi lời mời được chấp nhận hoặc từ chối.
+      description: Chỉ leader được mời người đang online và chưa thuộc team; lời mời bị hủy nếu người nhận rời Lobby. Server gửi TEAM_INVITE cho người được mời và TEAM_INVITE_RESULT cho leader khi lời mời được chấp nhận hoặc từ chối.
       operationId: invitePlayer
       x-implementation-status: implemented
       requestBody:
@@ -332,7 +334,7 @@ paths:
                 $ref: '#/components/schemas/BaseResponse'
               example:
                 status: 200
-                msg: "Da gui loi moi"
+                msg: "Invitation sent"
                 data:
                   invite_id: 31
         '400':
@@ -349,7 +351,7 @@ paths:
       tags:
         - TV2 - Lobby & Team
       summary: Chấp nhận hoặc từ chối lời mời (RESPOND_INVITE)
-      description: Chỉ người nhận lời mời mới có thể phản hồi; accept=true thêm họ vào team và server gửi TEAM_INVITE_RESULT cho leader.
+      description: Chỉ người nhận lời mời mới có thể phản hồi; lời mời không còn hiệu lực sau khi người nhận rời Lobby. accept=true thêm họ vào team và server gửi TEAM_INVITE_RESULT cho leader.
       operationId: respondInvite
       x-implementation-status: implemented
       requestBody:

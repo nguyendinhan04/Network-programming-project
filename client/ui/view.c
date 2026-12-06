@@ -503,10 +503,12 @@ static void apply_team_locked(const cJSON *payload) {
         if (g_view.my_team_id == team_id) clear_my_team_locked();
         return;
     }
-    if (index < 0 && g_view.team_count < MAX_TEAMS) index = g_view.team_count++;
+    int is_new = index < 0;
+    if (is_new && g_view.team_count < MAX_TEAMS) index = g_view.team_count++;
     if (index < 0) return;
 
     TeamRow *row = &g_view.teams[index];
+    if (is_new) memset(row, 0, sizeof(*row));
     row->team_id = team_id;
     row->lobby_id = lobby_id;
     snprintf(row->team_name, sizeof(row->team_name), "%s",
@@ -520,24 +522,44 @@ static void apply_team_locked(const cJSON *payload) {
 
     cJSON *members = cJSON_GetObjectItem(payload, "members");
     if (cJSON_IsArray(members)) {
+        memset(row->members, 0, sizeof(row->members));
+        row->roster_count = 0;
+        row->members_loaded = 1;
         int is_member = 0;
-        for (int i = 0; i < cJSON_GetArraySize(members); ++i) {
+        int member_total = cJSON_GetArraySize(members);
+        for (int i = 0; i < member_total &&
+                        row->roster_count < MAX_MEMBERS_PER_TEAM; ++i) {
             cJSON *member = cJSON_GetArrayItem(members, i);
+            const char *username = json_string(member, "username");
+            if (!username[0]) continue;
+
+            TeamMemberRow *member_row = &row->members[row->roster_count++];
+            snprintf(member_row->username, sizeof(member_row->username), "%s",
+                     username);
+            member_row->is_leader =
+                strcmp(json_string(member, "role"), "LEADER") == 0;
+            member_row->ready =
+                cJSON_IsTrue(cJSON_GetObjectItem(member, "ready"));
+
             if (strcmp(json_string(member, "role"), "LEADER") == 0) {
                 snprintf(row->leader, sizeof(row->leader), "%s",
-                         json_string(member, "username"));
+                         username);
             }
-            if (strcmp(json_string(member, "username"), g_view.username) != 0) continue;
-            is_member = 1;
-            g_view.my_team_id = team_id;
-            g_view.my_lobby_id = lobby_id;
-            g_view.my_team_leader =
-                strcmp(json_string(member, "role"), "LEADER") == 0;
-            cJSON *member_ready = cJSON_GetObjectItem(member, "ready");
-            g_view.my_team_ready = cJSON_IsTrue(member_ready);
-            break;
+            if (strcmp(username, g_view.username) == 0) {
+                is_member = 1;
+                g_view.my_team_id = team_id;
+                g_view.my_lobby_id = lobby_id;
+                g_view.my_team_leader = member_row->is_leader;
+                g_view.my_team_ready = member_row->ready;
+            }
         }
-        if (!is_member && g_view.my_team_id == team_id) clear_my_team_locked();
+        if (!is_member && g_view.my_team_id == team_id) {
+            int was_kicked = strcmp(action, "MEMBER_KICKED") == 0;
+            clear_my_team_locked();
+            if (was_kicked) {
+                toast_locked("You were kicked from the team.", TOAST_ERROR);
+            }
+        }
     }
 }
 
@@ -566,6 +588,9 @@ static void apply_lobby_list_locked(const cJSON *data) {
 static void apply_team_list_locked(const cJSON *data) {
     cJSON *teams = cJSON_GetObjectItem(data, "teams");
     if (!cJSON_IsArray(teams)) return;
+    TeamRow previous[MAX_TEAMS];
+    int previous_count = g_view.team_count;
+    memcpy(previous, g_view.teams, sizeof(previous));
     g_view.team_count = 0;
     int count = cJSON_GetArraySize(teams);
     for (int i = 0; i < count && g_view.team_count < MAX_TEAMS; ++i) {
@@ -580,6 +605,13 @@ static void apply_team_list_locked(const cJSON *data) {
         row->member_count = json_int(item, "member_count", 0);
         cJSON *ready = cJSON_GetObjectItem(item, "is_ready");
         row->is_ready = cJSON_IsTrue(ready);
+        for (int j = 0; j < previous_count; ++j) {
+            if (previous[j].team_id != row->team_id) continue;
+            memcpy(row->members, previous[j].members, sizeof(row->members));
+            row->roster_count = previous[j].roster_count;
+            row->members_loaded = previous[j].members_loaded;
+            break;
+        }
     }
     g_view.teams_known = 1;
 }
@@ -717,6 +749,16 @@ void view_on_message(cJSON *msg) {
             toast_locked(message[0] ? message : "Your team join request was resolved.",
                          cJSON_IsTrue(cJSON_GetObjectItem(payload, "accepted"))
                              ? TOAST_INFO : TOAST_ERROR);
+        } else if (strcmp(event_item->valuestring,
+                          EVENT_JOIN_REQUEST_CANCELLED) == 0) {
+            int request_id = json_int(payload, "request_id", 0);
+            if (g_view.incoming_request_id == request_id) {
+                g_view.incoming_request_id = 0;
+                g_view.incoming_requester[0] = '\0';
+            }
+            const char *message = json_string(payload, "msg");
+            toast_locked(message[0] ? message : "A join request was cancelled.",
+                         TOAST_INFO);
         } else if (strcmp(event_item->valuestring, EVENT_TEAM_INVITE) == 0) {
             g_view.incoming_invite_id = json_int(payload, "invite_id", 0);
             snprintf(g_view.incoming_inviter, sizeof(g_view.incoming_inviter),

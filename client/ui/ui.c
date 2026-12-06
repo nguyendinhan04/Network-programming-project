@@ -84,6 +84,13 @@ static void send_id_command(const char *cmd, const char *field, int id) {
     send_request(cmd, data);
 }
 
+static void send_string_command(const char *cmd, const char *field,
+                                const char *value) {
+    cJSON *data = new_data();
+    if (data && value) cJSON_AddStringToObject(data, field, value);
+    send_request(cmd, data);
+}
+
 static void send_action_command(const char *cmd, const char *id_field,
                                 int id, int accept) {
     cJSON *data = new_data();
@@ -152,6 +159,10 @@ void ui_list_teams(void) {
     send_request(CMD_LIST_TEAMS, new_data());
 }
 
+void ui_list_members(int team_id) {
+    send_id_command(CMD_LIST_MEMBERS, "team_id", team_id);
+}
+
 void ui_create_team(const char *name) {
     cJSON *data = new_data();
     if (data && name) cJSON_AddStringToObject(data, "team_name", name);
@@ -182,6 +193,14 @@ void ui_leave_team(void) {
 
 void ui_disband_team(void) {
     send_request(CMD_DISBAND_TEAM, new_data());
+}
+
+void ui_kick_member(const char *username) {
+    if (!username || !username[0]) {
+        view_set_toast("Select a team member to remove.", TOAST_ERROR);
+        return;
+    }
+    send_string_command(CMD_KICK_MEMBER, "target", username);
 }
 
 void ui_toggle_ready(int ready) {

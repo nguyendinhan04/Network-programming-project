@@ -55,7 +55,7 @@ int main(int argc, char *argv[]) {
     if (argc >= 2) {
         port = atoi(argv[1]);
         if (port <= 0 || port > 65535) {
-            fprintf(stderr, "Port khong hop le. Vui long chon port trong khoang 1024 - 65535.\n");
+            fprintf(stderr, "Invalid port. Choose a port between 1024 and 65535.\n");
             return 1;
         }
     }
@@ -74,16 +74,16 @@ int main(int argc, char *argv[]) {
     // 1. Khởi tạo các hệ thống con
     // -----------------------------------------------------------------------
     logger_init("server.log");
-    log_event(LOG_INFO, "0.0.0.0", "SYSTEM", "=== HE THONG SERVER DANG KHOI DONG ===");
+    log_event(LOG_INFO, "0.0.0.0", "SYSTEM", "=== SERVER STARTING ===");
 
     session_manager_init();
 
     if (db_init("game.db") != 0) {
-        log_event(LOG_ERROR, "0.0.0.0", "SYSTEM", "Khoi tao Database that bai!");
+        log_event(LOG_ERROR, "0.0.0.0", "SYSTEM", "Database initialization failed");
         logger_close();
         return 1;
     }
-    log_event(LOG_INFO, "0.0.0.0", "SYSTEM", "Ket noi Database game.db thanh cong");
+    log_event(LOG_INFO, "0.0.0.0", "SYSTEM", "Connected to database game.db");
 
     init_game_world();
 
@@ -92,13 +92,13 @@ int main(int argc, char *argv[]) {
     // -----------------------------------------------------------------------
     int server_fd = socket(AF_INET, SOCK_STREAM, 0);
     if (server_fd < 0) {
-        log_event(LOG_ERROR, "0.0.0.0", "SYSTEM", "Loi tao socket: %s", strerror(errno));
+        log_event(LOG_ERROR, "0.0.0.0", "SYSTEM", "Socket creation failed: %s", strerror(errno));
         return 1;
     }
 
     int opt = 1;
     if (setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) < 0) {
-        log_event(LOG_WARNING, "0.0.0.0", "SYSTEM", "Loi setsockopt SO_REUSEADDR");
+        log_event(LOG_WARNING, "0.0.0.0", "SYSTEM", "setsockopt SO_REUSEADDR failed");
     }
 
     struct sockaddr_in server_addr;
@@ -108,27 +108,27 @@ int main(int argc, char *argv[]) {
     server_addr.sin_port        = htons(port);
 
     if (bind(server_fd, (struct sockaddr *)&server_addr, sizeof(server_addr)) < 0) {
-        log_event(LOG_ERROR, "0.0.0.0", "SYSTEM", "Loi bind port %d: %s", port, strerror(errno));
+        log_event(LOG_ERROR, "0.0.0.0", "SYSTEM", "Could not bind to port %d: %s", port, strerror(errno));
         close(server_fd);
         return 1;
     }
 
     if (listen(server_fd, 32) < 0) {
-        log_event(LOG_ERROR, "0.0.0.0", "SYSTEM", "Loi listen socket");
+        log_event(LOG_ERROR, "0.0.0.0", "SYSTEM", "Socket listen failed");
         close(server_fd);
         return 1;
     }
 
-    log_event(LOG_INFO, "0.0.0.0", "SYSTEM", "Socket Server dang lang nghe tren port %d ...", port);
+    log_event(LOG_INFO, "0.0.0.0", "SYSTEM", "Server listening on port %d", port);
 
     // -----------------------------------------------------------------------
     // 3. Khởi tạo POSIX Thread (pthread): Luồng Ticker 30 giây chạy nền
     // -----------------------------------------------------------------------
     pthread_t ticker_tid;
     if (pthread_create(&ticker_tid, NULL, ticker_thread_func, NULL) != 0) {
-        log_event(LOG_WARNING, "0.0.0.0", "SYSTEM", "Khong the khoi tao ticker thread");
+        log_event(LOG_WARNING, "0.0.0.0", "SYSTEM", "Could not create ticker thread");
     } else {
-        log_event(LOG_INFO, "0.0.0.0", "SYSTEM", "Ticker Thread (30s background loop) khoi tao thanh cong");
+        log_event(LOG_INFO, "0.0.0.0", "SYSTEM", "Ticker thread (30-second background loop) started");
     }
 
     // -----------------------------------------------------------------------
@@ -151,7 +151,7 @@ int main(int argc, char *argv[]) {
 
         if (activity < 0) {
             if (errno == EINTR) continue; // Bị ngắt bởi tín hiệu hệ thống
-            log_event(LOG_ERROR, "0.0.0.0", "SYSTEM", "Loi trong select(): %s", strerror(errno));
+            log_event(LOG_ERROR, "0.0.0.0", "SYSTEM", "select() failed: %s", strerror(errno));
             break;
         }
 
@@ -172,7 +172,7 @@ int main(int argc, char *argv[]) {
                 int new_fd = accept(server_fd, (struct sockaddr *)&client_addr, &addrlen);
 
                 if (new_fd < 0) {
-                    log_event(LOG_WARNING, "0.0.0.0", "SYSTEM", "Loi accept ket noi moi");
+                    log_event(LOG_WARNING, "0.0.0.0", "SYSTEM", "Could not accept new connection");
                     continue;
                 }
 
@@ -181,14 +181,14 @@ int main(int argc, char *argv[]) {
 
                 if (!session) {
                     // Đạt ngưỡng tối đa kết nối (MAX_CLIENTS)
-                    log_event(LOG_WARNING, client_ip, "-", "Tu choi ket noi fd=%d: Server da day (MAX_CLIENTS)", new_fd);
+                    log_event(LOG_WARNING, client_ip, "-", "Rejected connection fd=%d: server is full (MAX_CLIENTS)", new_fd);
                     const char *full_resp = "{\"status\":503,\"msg\":\"Server full\"}\r\n";
                     send(new_fd, full_resp, strlen(full_resp), 0);
                     close(new_fd);
                 } else {
                     FD_SET(new_fd, &master_set);
                     if (new_fd > fdmax) fdmax = new_fd;
-                    log_event(LOG_INFO, client_ip, "-", "Client moi ket noi thanh cong (fd=%d)", new_fd);
+                    log_event(LOG_INFO, client_ip, "-", "Client connected (fd=%d)", new_fd);
                 }
             } else {
                 // -----------------------------------------------------------
@@ -202,7 +202,7 @@ int main(int argc, char *argv[]) {
                     // Client ngắt kết nối (hoặc tắt ứng dụng)
                     const char *ip_str   = session ? session->client_ip : "UNKNOWN";
                     const char *user_str = session ? session->username  : "-";
-                    log_event(LOG_INFO, ip_str, user_str, "Client da ngat ket noi (fd=%d)", fd);
+                    log_event(LOG_INFO, ip_str, user_str, "Client disconnected (fd=%d)", fd);
 
                     if (session) {
                         team_handle_disconnect(session);
@@ -226,7 +226,7 @@ int main(int argc, char *argv[]) {
 
                     if (has_line == 0 && ring_buffer_free_space(&session->rx_buf) == 0) {
                         log_event(LOG_WARNING, session->client_ip, session->username,
-                                  "Client gui goi tin vuot nguong 8KB hoac khong dung cu phap. Drop socket!");
+                                  "Client sent a payload exceeding 8 KB or with invalid framing; closing socket");
                         const char *err_msg = "{\"status\":413,\"msg\":\"Payload Too Large (>8KB)\"}\r\n";
                         send(fd, err_msg, strlen(err_msg), 0);
                         team_handle_disconnect(session);
@@ -244,7 +244,7 @@ int main(int argc, char *argv[]) {
                             cJSON_Delete(req);
                         } else {
                             log_event(LOG_WARNING, session->client_ip, session->username,
-                                      "Du lieu JSON khong dung cu phap: %s", line);
+                                      "Invalid JSON data: %s", line);
                             send_response(session, STATUS_BAD_REQUEST, "JSON syntax error", NULL);
                         }
 
@@ -258,7 +258,7 @@ int main(int argc, char *argv[]) {
     // -----------------------------------------------------------------------
     // 5. Giải phóng tài nguyên và tắt Server an toàn (Graceful Shutdown)
     // -----------------------------------------------------------------------
-    log_event(LOG_INFO, "0.0.0.0", "SYSTEM", "Nhan tin hieu dung server. Dang dong cac ket noi...");
+    log_event(LOG_INFO, "0.0.0.0", "SYSTEM", "Shutdown signal received. Closing connections...");
 
     for (int fd = 0; fd <= fdmax; fd++) {
         if (FD_ISSET(fd, &master_set)) {
@@ -269,9 +269,9 @@ int main(int argc, char *argv[]) {
     db_close();
     game_state_release_dynamic_state();
     pthread_mutex_destroy(&g_game_state.state_mutex);
-    log_event(LOG_INFO, "0.0.0.0", "SYSTEM", "Server da tat an toan.");
+    log_event(LOG_INFO, "0.0.0.0", "SYSTEM", "Server shut down cleanly");
     logger_close();
 
-    printf("\n>>> Server da tat thanh cong.\n");
+    printf("\n>>> Server shut down successfully.\n");
     return 0;
 }
