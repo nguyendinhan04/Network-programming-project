@@ -405,7 +405,7 @@ static void apply_answer_locked(const cJSON *data) {
 static void apply_purchase_locked(const cJSON *data) {
     if (!data) return;
     int index = item_index(json_string(data, "item"));
-    if (index >= 0 && cJSON_GetObjectItem(data, "stock")) {
+    if (index >= 0 && cJSON_IsNumber(cJSON_GetObjectItem(data, "stock"))) {
         g_view.stock[index] = json_int(data, "stock", 0);
         g_view.stock_known = 1;
     }
@@ -423,6 +423,20 @@ static void apply_purchase_locked(const cJSON *data) {
     row->stone = g_view.stone;
     row->iron = g_view.iron;
     row->gold = g_view.gold;
+}
+
+/* TEAM_STOCK: shared team inventory and resources, pushed to every teammate. */
+static void apply_team_stock_locked(const cJSON *data) {
+    if (!data || json_int(data, "team_id", -1) != g_view.my_team_id) return;
+    cJSON *stock = cJSON_GetObjectItem(data, "stock");
+    if (cJSON_IsObject(stock)) {
+        for (int i = 0; i < ITEM_COUNT; i++) {
+            cJSON *count = cJSON_GetObjectItem(stock, ITEM_NAMES[i]);
+            if (cJSON_IsNumber(count)) g_view.stock[i] = count->valueint;
+        }
+        g_view.stock_known = 1;
+    }
+    apply_purchase_locked(data); /* reads "resources" (no "item"/"stock" scalar) */
 }
 
 static void clear_current_lobby_locked(void) {
@@ -726,10 +740,13 @@ void view_on_message(cJSON *msg) {
             reset_match_state_locked();
             note_match_start_locked(payload);
             g_view.lobby_is_running = 1;
+            g_view.stock_known = 1; /* every team starts with an empty inventory */
             g_view.screen = SCREEN_GAME;
             toast_locked("Match started.", TOAST_INFO);
         } else if (strcmp(event_item->valuestring, EVENT_RESOURCE_TICK) == 0) {
             apply_tick_locked(payload);
+        } else if (strcmp(event_item->valuestring, EVENT_TEAM_STOCK) == 0) {
+            apply_team_stock_locked(payload);
         } else if (strcmp(event_item->valuestring, EVENT_MINE_UPDATE) == 0) {
             apply_mine_object_locked(payload);
             g_view.mines_known = 1;

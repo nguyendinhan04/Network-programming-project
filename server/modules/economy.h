@@ -28,6 +28,14 @@ void handle_submit_answer(ClientSession *session, cJSON *data);
 /** Buy an item from the shop using team resources. */
 void handle_buy_item(ClientSession *session, cJSON *data);
 
+/**
+ * Send the team's shared stock and resources to every member (event TEAM_STOCK).
+ * Call WITHOUT holding state_mutex (it locks internally). Use after any change
+ * to Team.stock[], e.g. TV4 after equipping a wall or firing a weapon.
+ * @param actor/item who changed it and which item; item may be NULL.
+ */
+void economy_broadcast_team_stock(int team_id, const char *actor, const char *item);
+
 /** Query the current resource totals for the session's team. */
 void handle_get_resources(ClientSession *session, cJSON *data);
 

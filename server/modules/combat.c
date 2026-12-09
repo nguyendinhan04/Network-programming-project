@@ -387,6 +387,7 @@ void handle_equip_defense(ClientSession *session, cJSON *data) {
     }
     send_response(session, STATUS_OK, "Wall equipped.", reply);
     broadcast_to_lobby(lobby_id, MEMBER4_EVENT_CASTLE_UPDATED, event);
+    economy_broadcast_team_stock(session->team_id, session->username, NULL);
 }
 
 void handle_attack_castle(ClientSession *session, cJSON *data) {
@@ -476,6 +477,7 @@ void handle_attack_castle(ClientSession *session, cJSON *data) {
     }
     send_response(session, STATUS_OK, "Outer wall destroyed.", reply);
     broadcast_to_lobby(lobby_id, MEMBER4_EVENT_CASTLE_UPDATED, event);
+    economy_broadcast_team_stock(session->team_id, session->username, NULL);
 }
 
 /* The current revision also identifies the question opening: match setup and
