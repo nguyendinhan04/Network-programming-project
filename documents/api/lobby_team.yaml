@@ -625,7 +625,7 @@ components:
           example: 200
         msg:
           type: string
-          example: "Thanh cong"
+          example: "Success"
         data:
           type: object
           nullable: true
