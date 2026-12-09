@@ -5,8 +5,12 @@ paths:
         - Server Push Events
       summary: Sự kiện cộng tài nguyên định kỳ (RESOURCE_TICK)
       description: |
-        Server phát broadcast định kỳ (mặc định mỗi 30s) đến các client trong cùng `lobby_id` thông báo cập nhật tài nguyên được khai thác từ các bãi mỏ và lâu đài chiếm đóng.
+        Ticker của server quét mỗi `TICK_SCAN_SEC` giây và chỉ gửi event khi có ít nhất một bãi mỏ hoặc
+        lâu đài đến hạn trả (chu kỳ 30s mỗi nguồn). Gửi cho mọi client trong Lobby đang chạy trận.
+        Envelope chỉ có `event` và `payload`; `lobby_id` nằm trong `payload`.
+        Mỗi đội có tổng mới (`wood`, `stone`, `iron`, `gold`) và `delta` là phần vừa cộng trong lần này.
       operationId: eventResourceTick
+      x-implementation-status: implemented
       responses:
         '200':
           description: Định dạng bản tin Push Event từ Server
@@ -18,32 +22,38 @@ paths:
                   event:
                     type: string
                     example: "RESOURCE_TICK"
-                  lobby_id:
-                    type: integer
-                    example: 1
                   payload:
                     type: object
                     properties:
+                      lobby_id:
+                        type: integer
+                        example: 1
+                      server_time:
+                        type: integer
+                        example: 1762800030
+                      elapsed_sec:
+                        type: integer
+                        example: 30
+                      remaining_sec:
+                        type: integer
+                        example: 14370
                       teams:
                         type: array
                         items:
                           type: object
                           properties:
-                            team_id:
-                              type: integer
-                              example: 10
-                            wood:
-                              type: integer
-                              example: 120
-                            stone:
-                              type: integer
-                              example: 60
-                            iron:
-                              type: integer
-                              example: 25
-                            gold:
-                              type: integer
-                              example: 15
+                            team_id: { type: integer, example: 10 }
+                            wood: { type: integer, example: 120 }
+                            stone: { type: integer, example: 60 }
+                            iron: { type: integer, example: 25 }
+                            gold: { type: integer, example: 15 }
+                            delta:
+                              type: object
+                              properties:
+                                wood: { type: integer, example: 30 }
+                                stone: { type: integer, example: 0 }
+                                iron: { type: integer, example: 5 }
+                                gold: { type: integer, example: 0 }
 
   /events/CASTLE_OCCUPIED:
     get:
@@ -380,3 +390,159 @@ paths:
                             ready:
                               type: boolean
                               example: true
+
+  /events/GAME_STARTED:
+    get:
+      tags:
+        - Server Push Events
+      summary: Sự kiện trận đấu bắt đầu (GAME_STARTED)
+      description: |
+        Broadcast cho mọi thành viên của Lobby khi `START_GAME` thành công. Client chuyển sang màn hình trận đấu.
+        Payload giống `data` của response `START_GAME`.
+      operationId: eventGameStarted
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: Bản tin bắt đầu trận
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  event:
+                    type: string
+                    example: "GAME_STARTED"
+                  payload:
+                    $ref: '#/components/schemas/GameStartedPayload'
+
+  /events/MINE_UPDATE:
+    get:
+      tags:
+        - Server Push Events
+      summary: Sự kiện trạng thái bãi mỏ đổi (MINE_UPDATE)
+      description: |
+        Gửi cho các thành viên **cùng team** với người vừa nộp đáp án mỏ (`SUBMIT_ANSWER`).
+        Đúng thì `state = active` và có `resource`; sai thì `state = locked`, `miner` rỗng và không có `resource`.
+      operationId: eventMineUpdate
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: Bản tin cập nhật bãi mỏ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  event:
+                    type: string
+                    example: "MINE_UPDATE"
+                  payload:
+                    type: object
+                    properties:
+                      site_id: { type: integer, example: 1 }
+                      miner: { type: string, example: "alice" }
+                      state:
+                        type: string
+                        enum: ["idle", "active", "locked"]
+                        example: "active"
+                      resource:
+                        type: string
+                        enum: ["wood", "stone", "iron"]
+                        example: "wood"
+                      unlock_at: { type: integer, example: 0 }
+
+  /events/TEAM_STOCK:
+    get:
+      tags:
+        - Server Push Events
+      summary: Sự kiện kho đồ và tài nguyên của team đổi (TEAM_STOCK)
+      description: |
+        Kho đồ là của cả team. Server gửi event này cho **mọi thành viên của team** (kể cả người thực hiện)
+        sau khi `BUY_ITEM` thành công, và sau khi TV4 trừ kho khi gắn tường (`EQUIP_DEFENSE`) hoặc
+        bắn (`ATTACK_CASTLE`). Nhờ đó UI của đồng đội cập nhật ngay mà không cần `GET_RESOURCES`.
+        `item` là chuỗi rỗng khi kho đổi do TV4.
+      operationId: eventTeamStock
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: Bản tin kho đồ của team
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  event:
+                    type: string
+                    example: "TEAM_STOCK"
+                  payload:
+                    type: object
+                    properties:
+                      team_id: { type: integer, example: 1 }
+                      actor: { type: string, example: "alice" }
+                      item: { type: string, example: "cannon" }
+                      stock:
+                        $ref: './openapi.yaml#/components/schemas/TeamStock'
+                      resources:
+                        $ref: './openapi.yaml#/components/schemas/TeamResources'
+
+  /events/MATCH_RESULT:
+    get:
+      tags:
+        - Server Push Events
+      summary: Sự kiện kết thúc trận (MATCH_RESULT)
+      description: |
+        Khi hết `GAME_DURATION_SEC` (14400s), ticker dừng trận của Lobby, bỏ Ready của mọi team, đưa người chơi về
+        trạng thái trong team và broadcast bảng xếp hạng. Xếp theo vàng, rồi sắt, đá, gỗ (giảm dần).
+        Đội bằng điểm hoàn toàn thì cùng `rank`.
+      operationId: eventMatchResult
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: Bảng xếp hạng cuối trận
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  event:
+                    type: string
+                    example: "MATCH_RESULT"
+                  payload:
+                    type: object
+                    properties:
+                      lobby_id: { type: integer, example: 1 }
+                      rankings:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            rank: { type: integer, example: 1 }
+                            team_id: { type: integer, example: 10 }
+                            team_name: { type: string, example: "A" }
+                            gold: { type: integer, example: 300 }
+                            iron: { type: integer, example: 25 }
+                            stone: { type: integer, example: 60 }
+                            wood: { type: integer, example: 120 }
+
+components:
+  schemas:
+    GameStartedPayload:
+      type: object
+      properties:
+        lobby_id: { type: integer, example: 1 }
+        start_time: { type: integer, example: 1762800000 }
+        end_time: { type: integer, example: 1762814400 }
+        duration_sec: { type: integer, example: 14400 }
+        tick_sec: { type: integer, example: 30 }
+        sites:
+          type: array
+          items: { type: integer }
+          example: [1, 2, 3, 4, 5, 6]
+        castles:
+          type: array
+          items:
+            type: object
+            properties:
+              castle_id: { type: integer, example: 1 }
+              owner_team_id: { type: integer, example: -1 }
+              def_total: { type: integer, example: 0 }

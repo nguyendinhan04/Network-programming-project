@@ -6,8 +6,10 @@ paths:
       summary: Bắt đầu trận đấu (START_GAME)
       description: |
         Chủ Lobby yêu cầu bắt đầu trận đấu. Chỉ chấp nhận khi Lobby có ít nhất 2 team,
-        mọi người chơi trong Lobby đã thuộc team và tất cả thành viên của mọi team đều Ready.
-        - **Phân quyền:** Chỉ chủ Lobby được gọi lệnh này.
+        mọi người chơi trong Lobby đã thuộc team và tất cả các team đều Ready.
+        - **Phân quyền:** Chỉ chủ Lobby (đồng thời là trưởng team của mình) được gọi lệnh này.
+        - **Hiệu ứng:** Reset tài nguyên, kho đồ (`stock`) và sáu bãi mỏ của mọi team trong Lobby,
+          đưa ba lâu đài về trung lập. Sau đó broadcast event `GAME_STARTED` cho cả Lobby.
       operationId: startGame
       x-implementation-status: implemented
       requestBody:
@@ -32,11 +34,116 @@ paths:
                   additionalProperties: false
       responses:
         '200':
-          description: Bắt đầu trận đấu thành công
+          description: Bắt đầu trận đấu thành công (`msg` là `Match started.`)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: integer
+                    example: 200
+                  msg:
+                    type: string
+                    example: "Match started."
+                  data:
+                    $ref: './events.yaml#/components/schemas/GameStartedPayload'
         '403':
-          description: Người gửi không phải chủ Lobby
+          description: |
+            Possible errors:
+
+            | `error` | `msg` |
+            |---|---|
+            | `NOT_IN_LOBBY` | You are not in a lobby. |
+            | `NOT_LOBBY_OWNER` | Only the lobby owner can start the match. |
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 403 }
+                      error: { const: NOT_IN_LOBBY }
+                      msg: { const: "You are not in a lobby." }
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 403 }
+                      error: { const: NOT_LOBBY_OWNER }
+                      msg: { const: "Only the lobby owner can start the match." }
+        '404':
+          description: |
+            Possible errors:
+
+            | `error` | `msg` |
+            |---|---|
+            | `LOBBY_NOT_FOUND` | Lobby no longer exists. |
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 404 }
+                      error: { const: LOBBY_NOT_FOUND }
+                      msg: { const: "Lobby no longer exists." }
         '409':
-          description: Trận đã bắt đầu, có dưới 2 team, người chơi chưa thuộc team hoặc có team chưa Ready
+          description: |
+            Possible errors:
+
+            | `error` | `msg` |
+            |---|---|
+            | `MATCH_ALREADY_STARTED` | The match has already started. |
+            | `NOT_ENOUGH_TEAMS` | At least two teams are required. |
+            | `PLAYER_WITHOUT_TEAM` | Every player in the lobby must be on a team. |
+            | `TEAM_NOT_READY` | Every team must be ready. |
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 409 }
+                      error: { const: MATCH_ALREADY_STARTED }
+                      msg: { const: "The match has already started." }
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 409 }
+                      error: { const: NOT_ENOUGH_TEAMS }
+                      msg: { const: "At least two teams are required." }
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 409 }
+                      error: { const: PLAYER_WITHOUT_TEAM }
+                      msg: { const: "Every player in the lobby must be on a team." }
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 409 }
+                      error: { const: TEAM_NOT_READY }
+                      msg: { const: "Every team must be ready." }
+        '500':
+          description: |
+            Possible errors:
+
+            | `error` | `msg` |
+            |---|---|
+            | `START_PAYLOAD_FAILED` | Could not build the match start payload. |
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 500 }
+                      error: { const: START_PAYLOAD_FAILED }
+                      msg: { const: "Could not build the match start payload." }
 
   /cmd/GET_QUESTION:
     post:
@@ -44,9 +151,16 @@ paths:
         - TV3 - Economy & Resources
       summary: Xin câu hỏi khai thác mỏ tài nguyên (GET_QUESTION)
       description: |
-        Lấy câu hỏi trắc nghiệm để khai thác tại bãi mỏ `site_id` (1 đến 6).
-        Mỗi thành viên chỉ được khai thác 1 mỏ cùng lúc.
+        Lấy câu hỏi trắc nghiệm để khai thác tại bãi mỏ `site_id` (1 đến 6) cho loại tài nguyên `resource`.
+        Lệnh này **không ghi trạng thái** bãi mỏ. Với `scope = "castle"` request được chuyển cho TV4
+        (xem `/cmd/GET_QUESTION/castle` trong [combat.yaml](./combat.yaml)).
+
+        Quy tắc bãi mỏ:
+        - Mỗi team có 6 bãi riêng. Một người chơi được giữ **nhiều bãi** cùng lúc.
+        - Mỗi bãi chỉ có **một** người giữ. Bãi đang có đồng đội giữ thì trả `SITE_TAKEN`.
+        - Bãi đang bị khóa (sau khi trả lời sai) thì trả `MINE_LOCKED`.
       operationId: getQuestion
+      x-implementation-status: implemented
       requestBody:
         required: true
         content:
@@ -67,16 +181,28 @@ paths:
                 data:
                   type: object
                   required:
+                    - scope
                     - site_id
+                    - resource
                   properties:
+                    scope:
+                      type: string
+                      enum: ["mine", "castle"]
+                      example: "mine"
                     site_id:
                       type: integer
                       minimum: 1
                       maximum: 6
+                      description: Chỉ dùng khi `scope = mine`
                       example: 1
+                    resource:
+                      type: string
+                      enum: ["wood", "stone", "iron"]
+                      description: Chỉ dùng khi `scope = mine`
+                      example: "wood"
       responses:
         '200':
-          description: Nhận câu hỏi thành công
+          description: Nhận câu hỏi thành công (`msg` là `OK`)
           content:
             application/json:
               schema:
@@ -91,10 +217,7 @@ paths:
                   data:
                     type: object
                     properties:
-                      question_id:
-                        type: integer
-                        example: 12
-                      question:
+                      scope:
                         type: string
                         example: "Which network protocol is connection-oriented and reliable?"
                       options:
@@ -105,10 +228,139 @@ paths:
                       site_id:
                         type: integer
                         example: 1
+                      resource:
+                        type: string
+                        enum: ["wood", "stone", "iron"]
+                        example: "wood"
+                      question_id:
+                        type: string
+                        description: Luôn có dạng `mine-<site_id>-<resource>`
+                        example: "mine-1-wood"
+                      prompt:
+                        type: string
+                        example: "Which of these is commonly used to make wooden goods?"
+                      choices:
+                        type: array
+                        description: Đúng 4 lựa chọn, đáp án gửi lên là chỉ số 0..3
+                        items:
+                          type: string
+                        example: ["Moss", "Mushroom", "Ironwood", "Seaweed"]
+        '400':
+          description: |
+            Possible errors:
+
+            | `error` | `msg` |
+            |---|---|
+            | `INVALID_REQUEST` | Request data is invalid. |
+            | `MISSING_SCOPE` | Field scope is required. |
+            | `INVALID_SCOPE` | Scope must be mine or castle. |
+            | `MISSING_SITE` | site_id and resource are required. |
+            | `INVALID_SITE` | site_id must be from 1 to 6. |
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 400 }
+                      error: { const: INVALID_REQUEST }
+                      msg: { const: "Request data is invalid." }
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 400 }
+                      error: { const: MISSING_SCOPE }
+                      msg: { const: "Field scope is required." }
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 400 }
+                      error: { const: INVALID_SCOPE }
+                      msg: { const: "Scope must be mine or castle." }
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 400 }
+                      error: { const: MISSING_SITE }
+                      msg: { const: "site_id and resource are required." }
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 400 }
+                      error: { const: INVALID_SITE }
+                      msg: { const: "site_id must be from 1 to 6." }
         '403':
-          description: Bãi mỏ đang bị khóa sau khi trả lời sai (MINE_LOCK_SEC)
+          description: |
+            Possible errors:
+
+            | `error` | `msg` |
+            |---|---|
+            | `NOT_IN_TEAM` | You are not on a team. |
+            | `NOT_TEAM_MEMBER` | You are not a member of this team. |
+            | `MINE_LOCKED` | This site is locked. |
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 403 }
+                      error: { const: NOT_IN_TEAM }
+                      msg: { const: "You are not on a team." }
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 403 }
+                      error: { const: NOT_TEAM_MEMBER }
+                      msg: { const: "You are not a member of this team." }
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 403 }
+                      error: { const: MINE_LOCKED }
+                      msg: { const: "This site is locked." }
+                      data:
+                        type: object
+                        description: Details of the locked site
+                        properties:
+                          site_id: { type: integer }
+                          unlock_at: { type: integer, description: Unix time when the site unlocks }
+        '404':
+          description: |
+            Possible errors:
+
+            | `error` | `msg` |
+            |---|---|
+            | `QUESTION_UNAVAILABLE` | No question is available for this site. |
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 404 }
+                      error: { const: QUESTION_UNAVAILABLE }
+                      msg: { const: "No question is available for this site." }
         '409':
-          description: Người chơi đang giữ bãi mỏ khác chưa hoàn thành
+          description: |
+            Possible errors:
+
+            | `error` | `msg` |
+            |---|---|
+            | `SITE_TAKEN` | A teammate is already mining this site. |
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 409 }
+                      error: { const: SITE_TAKEN }
+                      msg: { const: "A teammate is already mining this site." }
 
   /cmd/SUBMIT_ANSWER:
     post:
@@ -116,8 +368,18 @@ paths:
         - TV3 - Economy & Resources
       summary: Nộp câu trả lời khai thác mỏ (SUBMIT_ANSWER)
       description: |
-        Nộp đáp án cho câu hỏi khai thác bãi mỏ. Nếu đúng, bãi mỏ chuyển sang trạng thái kích hoạt và định kỳ cộng tài nguyên (TICK). Nếu sai, bãi bị khóa trong 120s.
+        Nộp đáp án cho câu hỏi khai thác bãi mỏ. Bãi được xác định từ `question_id`
+        (`mine-<site_id>-<resource>`), không cần gửi `site_id`. Với `scope = "castle"` request được
+        chuyển cho TV4 (xem `/cmd/SUBMIT_ANSWER/castle` trong [combat.yaml](./combat.yaml)).
+
+        - **Đúng:** bãi chuyển sang `active`, người nộp trở thành người giữ bãi. Bãi mới hoặc đổi loại
+          tài nguyên thì chu kỳ đầu bắt đầu sau 30s; trả lời đúng lại cùng loại thì giữ nguyên mốc cũ.
+          Mỗi tick (30s) cộng `yield_per_tick` vào tài nguyên **chung của team**.
+        - **Sai:** bãi bị bỏ trống và khóa 120s. Response vẫn là HTTP-style `200`, kết quả chấm nằm ở `data.correct`.
+
+        Sau khi chấm, server broadcast event `MINE_UPDATE` cho các thành viên cùng team.
       operationId: submitAnswer
+      x-implementation-status: implemented
       requestBody:
         required: true
         content:
@@ -138,23 +400,30 @@ paths:
                 data:
                   type: object
                   required:
-                    - site_id
+                    - scope
                     - question_id
                     - answer
                   properties:
-                    site_id:
-                      type: integer
-                      example: 1
+                    scope:
+                      type: string
+                      enum: ["mine", "castle"]
+                      example: "mine"
                     question_id:
-                      type: integer
-                      example: 12
+                      type: string
+                      description: "`mine-<site 1..6>-<wood|stone|iron>`"
+                      example: "mine-1-wood"
                     answer:
                       type: integer
-                      description: Vị trí lựa chọn (0, 1, 2, 3) hoặc nội dung đáp án
-                      example: 1
+                      minimum: 0
+                      maximum: 3
+                      description: Chỉ số lựa chọn trong `choices`
+                      example: 2
       responses:
         '200':
-          description: Chấm điểm thành công (xem field data.correct để biết kết quả)
+          description: |
+            Chấm điểm thành công. `msg` là `Correct.` hoặc `Incorrect.`.
+            Nếu đúng, `data` có `correct`, `site_id`, `resource`, `yield_per_tick`.
+            Nếu sai, `data` có `correct`, `site_id`, `locked_sec`, `unlock_at`.
           content:
             application/json:
               schema:
@@ -170,15 +439,152 @@ paths:
                     type: object
                     properties:
                       correct:
-                        type: boolean
-                        example: true
+                        type: integer
+                        enum: [0, 1]
+                        description: 1 là đúng, 0 là sai
+                        example: 1
                       site_id:
                         type: integer
                         example: 1
-                      state:
+                      resource:
                         type: string
-                        enum: ["active", "locked", "idle"]
-                        example: "active"
+                        description: Chỉ có khi đúng
+                        example: "wood"
+                      yield_per_tick:
+                        type: integer
+                        description: Chỉ có khi đúng. 30 (wood), 15 (stone) hoặc 5 (iron)
+                        example: 30
+                      locked_sec:
+                        type: integer
+                        description: Chỉ có khi sai
+                        example: 120
+                      unlock_at:
+                        type: integer
+                        description: Unix time bãi mở khóa. Chỉ có khi sai
+                        example: 1762800120
+        '400':
+          description: |
+            Possible errors:
+
+            | `error` | `msg` |
+            |---|---|
+            | `INVALID_REQUEST` | Request data is invalid. |
+            | `MISSING_SCOPE` | Field scope is required. |
+            | `INVALID_SCOPE` | Scope must be mine or castle. |
+            | `MISSING_ANSWER` | question_id and answer are required. |
+            | `INVALID_QUESTION_ID` | question_id is invalid. |
+            | `INVALID_ANSWER` | Answer must be an integer from 0 to 3. |
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 400 }
+                      error: { const: INVALID_REQUEST }
+                      msg: { const: "Request data is invalid." }
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 400 }
+                      error: { const: MISSING_SCOPE }
+                      msg: { const: "Field scope is required." }
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 400 }
+                      error: { const: INVALID_SCOPE }
+                      msg: { const: "Scope must be mine or castle." }
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 400 }
+                      error: { const: MISSING_ANSWER }
+                      msg: { const: "question_id and answer are required." }
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 400 }
+                      error: { const: INVALID_QUESTION_ID }
+                      msg: { const: "question_id is invalid." }
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 400 }
+                      error: { const: INVALID_ANSWER }
+                      msg: { const: "Answer must be an integer from 0 to 3." }
+        '403':
+          description: |
+            Possible errors:
+
+            | `error` | `msg` |
+            |---|---|
+            | `NOT_IN_TEAM` | You are not on a team. |
+            | `NOT_TEAM_MEMBER` | You are not a member of this team. |
+            | `MINE_LOCKED` | This site is locked. |
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 403 }
+                      error: { const: NOT_IN_TEAM }
+                      msg: { const: "You are not on a team." }
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 403 }
+                      error: { const: NOT_TEAM_MEMBER }
+                      msg: { const: "You are not a member of this team." }
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 403 }
+                      error: { const: MINE_LOCKED }
+                      msg: { const: "This site is locked." }
+                      data:
+                        type: object
+                        description: Details of the locked site
+                        properties:
+                          site_id: { type: integer }
+                          unlock_at: { type: integer, description: Unix time when the site unlocks }
+        '404':
+          description: |
+            Possible errors:
+
+            | `error` | `msg` |
+            |---|---|
+            | `QUESTION_NOT_FOUND` | That question does not exist. |
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 404 }
+                      error: { const: QUESTION_NOT_FOUND }
+                      msg: { const: "That question does not exist." }
+        '409':
+          description: |
+            Possible errors:
+
+            | `error` | `msg` |
+            |---|---|
+            | `SITE_TAKEN` | A teammate is already mining this site. |
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 409 }
+                      error: { const: SITE_TAKEN }
+                      msg: { const: "A teammate is already mining this site." }
 
   /cmd/BUY_ITEM:
     post:
@@ -186,9 +592,23 @@ paths:
         - TV3 - Economy & Resources
       summary: Mua vũ khí hoặc vật liệu phòng thủ (BUY_ITEM)
       description: |
-        Dùng tài nguyên chung của đội (gỗ, đá, sắt) để mua trang bị vào kho (`stock`).
-        Các vật phẩm: `fence`, `wood_wall`, `stone_wall`, `legend_wall`, `ballista`, `catapult`, `cannon`.
+        Dùng tài nguyên **chung của team** (gỗ, đá, sắt) để mua **một** vật phẩm vào kho **chung của team**
+        (`Team.stock`). Mọi thành viên đều thấy và dùng chung kho này. Vàng không nằm trong giá.
+        Thiếu tài nguyên thì không trừ gì và không tăng kho.
+
+        | `item` | Gỗ | Đá | Sắt |
+        |---|---:|---:|---:|
+        | `fence` | 200 | 50 | 0 |
+        | `wood_wall` | 1000 | 100 | 100 |
+        | `stone_wall` | 200 | 1000 | 200 |
+        | `legend_wall` | 1000 | 2000 | 1000 |
+        | `ballista` | 1500 | 0 | 200 |
+        | `catapult` | 400 | 1500 | 300 |
+        | `cannon` | 500 | 2500 | 1800 |
+
+        Sau khi mua thành công, server broadcast event `TEAM_STOCK` cho cả team để đồng đội cập nhật kho.
       operationId: buyItem
+      x-implementation-status: implemented
       requestBody:
         required: true
         content:
@@ -210,30 +630,114 @@ paths:
                   type: object
                   required:
                     - item
-                    - quantity
                   properties:
                     item:
                       type: string
                       enum: ["fence", "wood_wall", "stone_wall", "legend_wall", "ballista", "catapult", "cannon"]
                       example: "stone_wall"
-                    quantity:
-                      type: integer
-                      minimum: 1
-                      example: 2
       responses:
         '200':
-          description: Mua vật phẩm thành công
+          description: Mua vật phẩm thành công (`msg` là `Purchase complete.`)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: integer
+                    example: 200
+                  msg:
+                    type: string
+                    example: "Purchase complete."
+                  data:
+                    type: object
+                    properties:
+                      item:
+                        type: string
+                        example: "stone_wall"
+                      stock:
+                        type: integer
+                        description: Số lượng món `item` hiện có trong kho của team
+                        example: 1
+                      resources:
+                        $ref: './openapi.yaml#/components/schemas/TeamResources'
         '400':
-          description: Tên vật phẩm không tồn tại hoặc số lượng không hợp lệ
+          description: |
+            Possible errors:
+
+            | `error` | `msg` |
+            |---|---|
+            | `INVALID_REQUEST` | Request data is invalid. |
+            | `MISSING_ITEM` | Field item is required. |
+            | `INVALID_ITEM` | Item is invalid. |
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 400 }
+                      error: { const: INVALID_REQUEST }
+                      msg: { const: "Request data is invalid." }
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 400 }
+                      error: { const: MISSING_ITEM }
+                      msg: { const: "Field item is required." }
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 400 }
+                      error: { const: INVALID_ITEM }
+                      msg: { const: "Item is invalid." }
+        '403':
+          description: |
+            Possible errors:
+
+            | `error` | `msg` |
+            |---|---|
+            | `NOT_IN_TEAM` | You are not on a team. |
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 403 }
+                      error: { const: NOT_IN_TEAM }
+                      msg: { const: "You are not on a team." }
         '409':
-          description: Đội không đủ tài nguyên để mua
+          description: |
+            Possible errors:
+
+            | `error` | `msg` |
+            |---|---|
+            | `INSUFFICIENT_RESOURCES` | Not enough resources. |
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 409 }
+                      error: { const: INSUFFICIENT_RESOURCES }
+                      msg: { const: "Not enough resources." }
 
   /cmd/GET_RESOURCES:
     post:
       tags:
         - TV3 - Economy & Resources
-      summary: Truy vấn tài nguyên và kho đồ của đội (GET_RESOURCES)
+      summary: Truy vấn tài nguyên, kho đồ và bãi mỏ (GET_RESOURCES)
+      description: |
+        Không có field trong `data`. Không ghi trạng thái.
+        Trả tài nguyên của **mọi** team trong Lobby (`teams`), cùng kho đồ (`my_stock`) và 6 bãi mỏ
+        (`my_mines`) của **team người hỏi**.
       operationId: getResources
+      x-implementation-status: implemented
       requestBody:
         required: true
         content:
@@ -250,9 +754,12 @@ paths:
                 token:
                   type: string
                   example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+                data:
+                  type: object
+                  additionalProperties: false
       responses:
         '200':
-          description: Thông tin tài nguyên và kho đồ hiện tại của đội
+          description: Thông tin tài nguyên, kho đồ và bãi mỏ (`msg` là `OK`)
           content:
             application/json:
               schema:
@@ -261,18 +768,79 @@ paths:
                   status:
                     type: integer
                     example: 200
+                  msg:
+                    type: string
+                    example: "OK"
                   data:
                     type: object
                     properties:
-                      resources:
-                        $ref: './openapi.yaml#/components/schemas/TeamResources'
-                      stock:
-                        type: object
-                        properties:
-                          fence: { type: integer, example: 0 }
-                          wood_wall: { type: integer, example: 1 }
-                          stone_wall: { type: integer, example: 2 }
-                          legend_wall: { type: integer, example: 0 }
-                          ballista: { type: integer, example: 1 }
-                          catapult: { type: integer, example: 0 }
-                          cannon: { type: integer, example: 0 }
+                      teams:
+                        type: array
+                        description: Mọi team có thành viên trong Lobby
+                        items:
+                          type: object
+                          properties:
+                            team_id: { type: integer, example: 0 }
+                            team_name: { type: string, example: "A" }
+                            wood: { type: integer, example: 30 }
+                            stone: { type: integer, example: 0 }
+                            iron: { type: integer, example: 0 }
+                            gold: { type: integer, example: 5 }
+                      my_stock:
+                        $ref: './openapi.yaml#/components/schemas/TeamStock'
+                      my_mines:
+                        type: array
+                        description: Luôn đủ 6 phần tử. Bãi `idle` hoặc `locked` không có `resource`
+                        items:
+                          type: object
+                          properties:
+                            site_id: { type: integer, example: 1 }
+                            state:
+                              type: string
+                              enum: ["idle", "active", "locked"]
+                              example: "active"
+                            resource:
+                              type: string
+                              enum: ["wood", "stone", "iron"]
+                              example: "wood"
+                            miner:
+                              type: string
+                              description: Chuỗi rỗng nếu chưa ai giữ
+                              example: "alice"
+                            unlock_at:
+                              type: integer
+                              example: 0
+        '403':
+          description: |
+            Possible errors:
+
+            | `error` | `msg` |
+            |---|---|
+            | `NOT_IN_TEAM` | You are not on a team. |
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 403 }
+                      error: { const: NOT_IN_TEAM }
+                      msg: { const: "You are not on a team." }
+        '500':
+          description: |
+            Possible errors:
+
+            | `error` | `msg` |
+            |---|---|
+            | `RESPONSE_FAILED` | Could not build the response. |
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 500 }
+                      error: { const: RESPONSE_FAILED }
+                      msg: { const: "Could not build the response." }
