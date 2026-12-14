@@ -4,8 +4,17 @@
 // =============================================================================
 
 #include "ui.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
+
+static int has_non_whitespace(const char *text) {
+    while (*text) {
+        if (!isspace((unsigned char)*text)) return 1;
+        ++text;
+    }
+    return 0;
+}
 
 static char g_lobby_name[32];
 static char g_team_name[32];
@@ -227,9 +236,15 @@ void screen_lobby(const ClientView *view) {
                lobby_name_enabled, g_focused_input == INPUT_LOBBY_NAME,
                false, "lobby name");
     if (ui_button((Rectangle){ 948, 210, 140, 34 }, "Create lobby",
-                  online && view->my_lobby_id < 0 && g_lobby_name[0] != '\0' &&
-                  g_team_name[0] != '\0', false)) {
-        ui_create_lobby(g_lobby_name, g_team_name);
+                  online && view->my_lobby_id < 0 &&
+                  g_lobby_name[0] != '\0', false)) {
+        if (!has_non_whitespace(g_team_name)) {
+            g_focused_input = INPUT_TEAM_NAME;
+            view_set_toast("Enter a team name to create the lobby and its first team.",
+                           TOAST_ERROR);
+        } else {
+            ui_create_lobby(g_lobby_name, g_team_name);
+        }
     }
     if (ui_button((Rectangle){ 1098, 210, 130, 34 }, "Join selected",
                   online && view->my_lobby_id < 0 &&
@@ -242,7 +257,8 @@ void screen_lobby(const ClientView *view) {
     }
 
     ui_text(536, 316, 22, UI_TEXT, "Your team");
-    ui_text(536, 350, 16, UI_MUTED, "Team name");
+    ui_text(536, 350, 16, UI_MUTED,
+            view->my_lobby_id < 0 ? "First team name (required)" : "Team name");
     ui_textbox(team_name_box, g_team_name, (int)sizeof(g_team_name),
                team_name_enabled, g_focused_input == INPUT_TEAM_NAME,
                false, "team name");
