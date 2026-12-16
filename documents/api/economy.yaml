@@ -144,6 +144,23 @@ paths:
                       status: { const: 500 }
                       error: { const: START_PAYLOAD_FAILED }
                       msg: { const: "Could not build the match start payload." }
+        '400':
+          description: |
+            Possible errors:
+
+            | `error` | `msg` |
+            |---|---|
+            | `INVALID_DATA` | The 'data' field must be an object |
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 400 }
+                      error: { const: INVALID_DATA }
+                      msg: { const: "The 'data' field must be an object" }
 
   /cmd/GET_QUESTION:
     post:
@@ -219,12 +236,8 @@ paths:
                     properties:
                       scope:
                         type: string
-                        example: "Which network protocol is connection-oriented and reliable?"
-                      options:
-                        type: array
-                        items:
-                          type: string
-                        example: ["UDP", "TCP", "ICMP", "IP"]
+                        description: Nhánh mỏ luôn trả `mine`
+                        example: "mine"
                       site_id:
                         type: integer
                         example: 1
@@ -251,6 +264,8 @@ paths:
 
             | `error` | `msg` |
             |---|---|
+            | `MATCH_NOT_RUNNING` | The match has not started or has already ended |
+            | `INVALID_DATA` | The 'data' field must be an object |
             | `INVALID_REQUEST` | Request data is invalid. |
             | `MISSING_SCOPE` | Field scope is required. |
             | `INVALID_SCOPE` | Scope must be mine or castle. |
@@ -260,6 +275,18 @@ paths:
             application/json:
               schema:
                 oneOf:
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 400 }
+                      error: { const: MATCH_NOT_RUNNING }
+                      msg: { const: "The match has not started or has already ended" }
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 400 }
+                      error: { const: INVALID_DATA }
+                      msg: { const: "The 'data' field must be an object" }
                   - type: object
                     required: [status, error, msg]
                     properties:
@@ -434,7 +461,7 @@ paths:
                     example: 200
                   msg:
                     type: string
-                    example: "Correct"
+                    example: "Correct."
                   data:
                     type: object
                     properties:
@@ -468,6 +495,8 @@ paths:
 
             | `error` | `msg` |
             |---|---|
+            | `MATCH_NOT_RUNNING` | The match has not started or has already ended |
+            | `INVALID_DATA` | The 'data' field must be an object |
             | `INVALID_REQUEST` | Request data is invalid. |
             | `MISSING_SCOPE` | Field scope is required. |
             | `INVALID_SCOPE` | Scope must be mine or castle. |
@@ -478,6 +507,18 @@ paths:
             application/json:
               schema:
                 oneOf:
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 400 }
+                      error: { const: MATCH_NOT_RUNNING }
+                      msg: { const: "The match has not started or has already ended" }
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 400 }
+                      error: { const: INVALID_DATA }
+                      msg: { const: "The 'data' field must be an object" }
                   - type: object
                     required: [status, error, msg]
                     properties:
@@ -667,6 +708,8 @@ paths:
 
             | `error` | `msg` |
             |---|---|
+            | `MATCH_NOT_RUNNING` | The match has not started or has already ended |
+            | `INVALID_DATA` | The 'data' field must be an object |
             | `INVALID_REQUEST` | Request data is invalid. |
             | `MISSING_ITEM` | Field item is required. |
             | `INVALID_ITEM` | Item is invalid. |
@@ -674,6 +717,18 @@ paths:
             application/json:
               schema:
                 oneOf:
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 400 }
+                      error: { const: MATCH_NOT_RUNNING }
+                      msg: { const: "The match has not started or has already ended" }
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 400 }
+                      error: { const: INVALID_DATA }
+                      msg: { const: "The 'data' field must be an object" }
                   - type: object
                     required: [status, error, msg]
                     properties:
@@ -733,7 +788,7 @@ paths:
         - TV3 - Economy & Resources
       summary: Truy vấn tài nguyên, kho đồ và bãi mỏ (GET_RESOURCES)
       description: |
-        Không có field trong `data`. Không ghi trạng thái.
+        Không có field trong `data`, nhưng `data` vẫn phải là object. Không ghi trạng thái.
         Trả tài nguyên của **mọi** team trong Lobby (`teams`), cùng kho đồ (`my_stock`) và 6 bãi mỏ
         (`my_mines`) của **team người hỏi**.
       operationId: getResources
@@ -747,6 +802,7 @@ paths:
               required:
                 - cmd
                 - token
+                - data
               properties:
                 cmd:
                   type: string
@@ -810,6 +866,30 @@ paths:
                             unlock_at:
                               type: integer
                               example: 0
+        '400':
+          description: |
+            Possible errors:
+
+            | `error` | `msg` |
+            |---|---|
+            | `MATCH_NOT_RUNNING` | The match has not started or has already ended |
+            | `INVALID_DATA` | The 'data' field must be an object |
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 400 }
+                      error: { const: MATCH_NOT_RUNNING }
+                      msg: { const: "The match has not started or has already ended" }
+                  - type: object
+                    required: [status, error, msg]
+                    properties:
+                      status: { const: 400 }
+                      error: { const: INVALID_DATA }
+                      msg: { const: "The 'data' field must be an object" }
         '403':
           description: |
             Possible errors:
