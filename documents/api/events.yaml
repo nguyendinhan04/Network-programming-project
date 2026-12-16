@@ -57,69 +57,97 @@ paths:
 
   /events/CASTLE_UPDATED:
     get:
-      tags:
-        - Server Push Events
+      tags: [Server Push Events]
       summary: Sự kiện gắn hoặc phá tường lâu đài (CASTLE_UPDATED)
+      description: Gửi cho cả lobby sau khi EQUIP_DEFENSE hoặc ATTACK_CASTLE thành công.
       operationId: eventCastleUpdated
       responses:
         '200':
-          description: Bản tin gửi cho toàn lobby sau khi gắn hoặc phá tường thành công
+          description: Cập nhật trạng thái lâu đài
           content:
             application/json:
               schema:
                 type: object
+                required: [event, payload]
                 properties:
-                  event:
-                    type: string
-                    example: "CASTLE_UPDATED"
+                  event: {type: string, const: CASTLE_UPDATED}
                   payload:
                     type: object
+                    required: [action, actor_team_id, item, msg, castle]
                     properties:
                       action:
                         type: string
                         enum: [equip, attack]
-                      actor_team_id:
-                        type: integer
-                        example: 10
+                      actor_team_id: {type: integer}
                       item:
                         type: string
-                        example: ballista
-                      msg:
-                        type: string
-                        example: "Team Alpha broke the outer wall of Team Beta's Castle 2."
+                        enum: [fence, wood_wall, stone_wall, legend_wall, ballista, catapult, cannon]
+                      msg: {type: string}
                       castle:
-                        $ref: './openapi.yaml#/components/schemas/CastleInfo'
+                        $ref: ./openapi.yaml#/components/schemas/CastleInfo
+              examples:
+                MESSAGE:
+                  value:
+                    event: CASTLE_UPDATED
+                    payload:
+                      action: attack
+                      actor_team_id: 1
+                      item: ballista
+                      msg: Team Alpha broke the outer wall of Team Beta's Castle 1.
+                      castle:
+                        castle_id: 1
+                        owner_team_id: 2
+                        owner_name: Beta
+                        def_total: 0
+                        def_layer_count: 0
+                        def_layers: []
+                        question_open: true
+                        revision: 45
 
   /events/CASTLE_OCCUPIED:
     get:
-      tags:
-        - Server Push Events
+      tags: [Server Push Events]
       summary: Sự kiện lâu đài bị đổi chủ (CASTLE_OCCUPIED)
-      description: |
-        Gửi cho toàn lobby khi một đội trả lời đúng và chiếm lâu đài. Thông báo nêu tên đội chiếm, số lâu đài và chủ cũ nếu có.
+      description: 'Gửi cho toàn lobby khi một đội trả lời đúng và chiếm lâu đài. Thông báo nêu tên đội chiếm,
+        số lâu đài và chủ cũ nếu có.
+
+        '
       operationId: eventCastleOccupied
       responses:
         '200':
-          description: Định dạng bản tin đổi chủ lâu đài
+          description: Bản tin đổi chủ lâu đài
           content:
             application/json:
               schema:
                 type: object
+                required: [event, payload]
                 properties:
-                  event:
-                    type: string
-                    example: "CASTLE_OCCUPIED"
+                  event: {type: string, const: CASTLE_OCCUPIED}
                   payload:
                     type: object
+                    required: [previous_owner_team_id, msg, castle]
                     properties:
-                      previous_owner_team_id:
-                        type: integer
-                        example: -1
-                      msg:
-                        type: string
-                        example: "Team Alpha captured neutral Castle 2."
+                      previous_owner_team_id: {type: integer, description: 'ID của chủ cũ, hoặc -1 nếu thành
+                          từng trung lập.'}
+                      msg: {type: string}
                       castle:
-                        $ref: './openapi.yaml#/components/schemas/CastleInfo'
+                        $ref: ./openapi.yaml#/components/schemas/CastleInfo
+              examples:
+                MESSAGE:
+                  value:
+                    event: CASTLE_OCCUPIED
+                    payload:
+                      previous_owner_team_id: 2
+                      msg: Team Alpha captured Castle 1 from Team Beta.
+                      castle:
+                        castle_id: 1
+                        owner_team_id: 1
+                        owner_name: Alpha
+                        def_total: 0
+                        def_layer_count: 0
+                        def_layers: []
+                        question_open: true
+                        revision: 46
 
   /events/LOBBY_UPDATED:
     get:
@@ -515,11 +543,9 @@ paths:
       tags:
         - Server Push Events
       summary: Sự kiện kho đồ và tài nguyên của team đổi (TEAM_STOCK)
-      description: |
-        Kho đồ là của cả team. Server gửi event này cho **mọi thành viên của team** (kể cả người thực hiện)
-        sau khi `BUY_ITEM` thành công, và sau khi TV4 trừ kho khi gắn tường (`EQUIP_DEFENSE`) hoặc
-        bắn (`ATTACK_CASTLE`). Nhờ đó UI của đồng đội cập nhật ngay mà không cần `GET_RESOURCES`.
-        `item` là chuỗi rỗng khi kho đổi do TV4.
+      description: Server gửi kho đồ và tài nguyên cho mọi thành viên của đội, kể cả người mua, sau khi BUY_ITEM
+        thành công. EQUIP_DEFENSE và ATTACK_CASTLE trả stock_remaining cho người thực hiện và phát CASTLE_UPDATED
+        cho lobby. Hai lệnh TV4 này không phát TEAM_STOCK.
       operationId: eventTeamStock
       x-implementation-status: implemented
       responses:
