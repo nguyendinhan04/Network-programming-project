@@ -38,7 +38,26 @@
 #define STATUS_CONFLICT       409
 #define STATUS_ERROR          500
 
-/* Machine-readable codes on non-200 economy replies. Field name is "error". */
+/* Machine-readable codes on non-200 replies. Field name is "error". */
+#define ERR_SERVER_FULL                 "SERVER_FULL"
+#define ERR_PAYLOAD_TOO_LARGE           "PAYLOAD_TOO_LARGE"
+#define ERR_JSON_SYNTAX_ERROR           "JSON_SYNTAX_ERROR"
+#define ERR_INVALID_CMD                 "INVALID_CMD"
+#define ERR_UNSUPPORTED_CMD             "UNSUPPORTED_CMD"
+#define ERR_AUTH_REQUIRED               "AUTH_REQUIRED"
+#define ERR_INVALID_TOKEN               "INVALID_TOKEN"
+#define ERR_NOT_TEAM_LEADER             "NOT_TEAM_LEADER"
+#define ERR_MATCH_NOT_RUNNING           "MATCH_NOT_RUNNING"
+#define ERR_NOT_IMPLEMENTED             "NOT_IMPLEMENTED"
+#define ERR_INVALID_DATA                "INVALID_DATA"
+#define ERR_MISSING_CREDENTIALS         "MISSING_CREDENTIALS"
+#define ERR_INVALID_CREDENTIALS_FORMAT  "INVALID_CREDENTIALS_FORMAT"
+#define ERR_USERNAME_EXISTS             "USERNAME_EXISTS"
+#define ERR_DATABASE_ERROR              "DATABASE_ERROR"
+#define ERR_SESSION_ALREADY_LOGGED_IN   "SESSION_ALREADY_LOGGED_IN"
+#define ERR_INVALID_CREDENTIALS         "INVALID_CREDENTIALS"
+#define ERR_ALREADY_LOGGED_IN           "ALREADY_LOGGED_IN"
+#define ERR_INVALID_SESSION             "INVALID_SESSION"
 #define ERR_NOT_IN_LOBBY            "NOT_IN_LOBBY"
 #define ERR_LOBBY_NOT_FOUND         "LOBBY_NOT_FOUND"
 #define ERR_NOT_LOBBY_OWNER         "NOT_LOBBY_OWNER"

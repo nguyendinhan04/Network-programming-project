@@ -40,7 +40,7 @@ static void print_help(void) {
     printf("  %sstart%s                    : (Lobby owner) Start with at least 2 ready teams\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %smines%s                    : View mining questions and gather resources\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %sshop <item> <sl>%s         : Buy weapons or defenses\n", ANSI_YELLOW, ANSI_RESET);
-    printf("  %scastle_info%s              : View the defense status of all 3 castles\n", ANSI_YELLOW, ANSI_RESET);
+    printf("  %scastle_info%s              : View the defense status of all castles\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %scastle_attack <id> <weapon>%s : Attack a castle's outer defense\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %sclear%s                    : Clear the terminal\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %squit / exit%s              : Exit the game\n\n", ANSI_YELLOW, ANSI_RESET);

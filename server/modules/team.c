@@ -943,7 +943,7 @@ void handle_create_team(ClientSession *session, cJSON *data) {
         message = "You are already in a team";
     } else if (lobby_team_count(lobby_id) >= MAX_TEAMS) {
         status = STATUS_CONFLICT;
-        message = "The lobby has reached the limit of 8 teams";
+        message = "The lobby has reached the maximum number of teams";
     } else if (!reserve_teams(g_game_state.team_count + 1)) {
         status = STATUS_ERROR;
         message = "Could not allocate memory for the team";

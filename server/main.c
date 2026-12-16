@@ -128,7 +128,7 @@ int main(int argc, char *argv[]) {
     if (pthread_create(&ticker_tid, NULL, ticker_thread_func, NULL) != 0) {
         log_event(LOG_WARNING, "0.0.0.0", "SYSTEM", "Could not create ticker thread");
     } else {
-        log_event(LOG_INFO, "0.0.0.0", "SYSTEM", "Ticker thread (30-second background loop) started");
+        log_event(LOG_INFO, "0.0.0.0", "SYSTEM", "Ticker thread started");
     }
 
     // -----------------------------------------------------------------------
@@ -182,7 +182,7 @@ int main(int argc, char *argv[]) {
                 if (!session) {
                     // Đạt ngưỡng tối đa kết nối (MAX_CLIENTS)
                     log_event(LOG_WARNING, client_ip, "-", "Rejected connection fd=%d: server is full (MAX_CLIENTS)", new_fd);
-                    const char *full_resp = "{\"status\":503,\"msg\":\"Server full\"}\r\n";
+                    const char *full_resp = "{\"status\":503,\"error\":\"" ERR_SERVER_FULL "\",\"msg\":\"Server full\"}\r\n";
                     send(new_fd, full_resp, strlen(full_resp), 0);
                     close(new_fd);
                 } else {
@@ -226,8 +226,8 @@ int main(int argc, char *argv[]) {
 
                     if (has_line == 0 && ring_buffer_free_space(&session->rx_buf) == 0) {
                         log_event(LOG_WARNING, session->client_ip, session->username,
-                                  "Client sent a payload exceeding 8 KB or with invalid framing; closing socket");
-                        const char *err_msg = "{\"status\":413,\"msg\":\"Payload Too Large (>8KB)\"}\r\n";
+                                  "Client sent a payload that is too large or has invalid framing; closing socket");
+                        const char *err_msg = "{\"status\":413,\"error\":\"" ERR_PAYLOAD_TOO_LARGE "\",\"msg\":\"Payload Too Large\"}\r\n";
                         send(fd, err_msg, strlen(err_msg), 0);
                         team_handle_disconnect(session);
                         session_destroy(fd);
@@ -245,7 +245,8 @@ int main(int argc, char *argv[]) {
                         } else {
                             log_event(LOG_WARNING, session->client_ip, session->username,
                                       "Invalid JSON data: %s", line);
-                            send_response(session, STATUS_BAD_REQUEST, "JSON syntax error", NULL);
+                            send_error(session, STATUS_BAD_REQUEST, ERR_JSON_SYNTAX_ERROR,
+                                       "JSON syntax error", NULL);
                         }
 
                         has_line = ring_buffer_read_line(&session->rx_buf, line);

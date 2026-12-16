@@ -16,7 +16,8 @@ void handle_register(ClientSession *session, cJSON *data) {
     if (!session) return;
 
     if (!data) {
-        send_response(session, STATUS_BAD_REQUEST, "Invalid request data", NULL);
+        send_error(session, STATUS_BAD_REQUEST, ERR_INVALID_REQUEST,
+                   "Invalid request data", NULL);
         return;
     }
 
@@ -24,7 +25,8 @@ void handle_register(ClientSession *session, cJSON *data) {
     cJSON *p_item = cJSON_GetObjectItem(data, "password");
 
     if (!u_item || !cJSON_IsString(u_item) || !p_item || !cJSON_IsString(p_item)) {
-        send_response(session, STATUS_BAD_REQUEST, "A valid username and password are required", NULL);
+        send_error(session, STATUS_BAD_REQUEST, ERR_MISSING_CREDENTIALS,
+                   "A valid username and password are required", NULL);
         return;
     }
 
@@ -32,7 +34,8 @@ void handle_register(ClientSession *session, cJSON *data) {
     const char *password = p_item->valuestring;
 
     if (strlen(username) < 3 || strlen(username) > 30 || strlen(password) < 1) {
-        send_response(session, STATUS_BAD_REQUEST, "Username must be 3 to 30 characters long and password must be nonempty", NULL);
+        send_error(session, STATUS_BAD_REQUEST, ERR_INVALID_CREDENTIALS_FORMAT,
+                   "Username must be 3 to 30 characters long and password must be nonempty", NULL);
         return;
     }
 
@@ -42,10 +45,12 @@ void handle_register(ClientSession *session, cJSON *data) {
         send_response(session, STATUS_OK, "Account registered successfully", NULL);
     } else if (rc == 1) {
         log_event(LOG_WARNING, session->client_ip, username, "Registration failed: username already exists");
-        send_response(session, STATUS_CONFLICT, "Username already exists", NULL);
+        send_error(session, STATUS_CONFLICT, ERR_USERNAME_EXISTS,
+                   "Username already exists", NULL);
     } else {
         log_event(LOG_ERROR, session->client_ip, username, "Database system error during registration");
-        send_response(session, STATUS_ERROR, "Database error", NULL);
+        send_error(session, STATUS_ERROR, ERR_DATABASE_ERROR,
+                   "Database error", NULL);
     }
 }
 
@@ -53,7 +58,8 @@ void handle_login(ClientSession *session, cJSON *data) {
     if (!session) return;
 
     if (!data) {
-        send_response(session, STATUS_BAD_REQUEST, "Invalid request data", NULL);
+        send_error(session, STATUS_BAD_REQUEST, ERR_INVALID_REQUEST,
+                   "Invalid request data", NULL);
         return;
     }
 
@@ -61,7 +67,8 @@ void handle_login(ClientSession *session, cJSON *data) {
     cJSON *p_item = cJSON_GetObjectItem(data, "password");
 
     if (!u_item || !cJSON_IsString(u_item) || !p_item || !cJSON_IsString(p_item)) {
-        send_response(session, STATUS_BAD_REQUEST, "Username and password are required", NULL);
+        send_error(session, STATUS_BAD_REQUEST, ERR_MISSING_CREDENTIALS,
+                   "Username and password are required", NULL);
         return;
     }
 
@@ -70,7 +77,8 @@ void handle_login(ClientSession *session, cJSON *data) {
 
     // Kiểm tra nếu session hiện tại đã login rồi
     if (session->state != STATE_UNAUTHENTICATED) {
-        send_response(session, STATUS_BAD_REQUEST, "This session is already logged in", NULL);
+        send_error(session, STATUS_BAD_REQUEST, ERR_SESSION_ALREADY_LOGGED_IN,
+                   "This session is already logged in", NULL);
         return;
     }
 
@@ -78,12 +86,14 @@ void handle_login(ClientSession *session, cJSON *data) {
     int ok = db_verify_user(username, password);
     if (ok == 0) {
         log_event(LOG_WARNING, session->client_ip, username, "Login failed: invalid username or password");
-        send_response(session, STATUS_UNAUTHORIZED, "Invalid username or password", NULL);
+        send_error(session, STATUS_UNAUTHORIZED, ERR_INVALID_CREDENTIALS,
+                   "Invalid username or password", NULL);
         return;
     }
     if (ok != 1) {
         log_event(LOG_ERROR, session->client_ip, username, "Database error during authentication");
-        send_response(session, STATUS_ERROR, "Database error", NULL);
+        send_error(session, STATUS_ERROR, ERR_DATABASE_ERROR,
+                   "Database error", NULL);
         return;
     }
 
@@ -92,7 +102,8 @@ void handle_login(ClientSession *session, cJSON *data) {
     if (existing != NULL) {
         log_event(LOG_WARNING, session->client_ip, username,
                   "Login rejected: account is already online in another session (fd=%d)", existing->socket_fd);
-        send_response(session, STATUS_CONFLICT, "This account is already logged in on another device or window", NULL);
+        send_error(session, STATUS_CONFLICT, ERR_ALREADY_LOGGED_IN,
+                   "This account is already logged in on another device or window", NULL);
         return;
     }
 
@@ -122,7 +133,8 @@ void handle_logout(ClientSession *session, cJSON *data) {
 
     if (session->state == STATE_UNAUTHENTICATED || session->token[0] == '\0' ||
         session_find_by_token(session->token) != session) {
-        send_response(session, STATUS_UNAUTHORIZED, "Invalid login session", NULL);
+        send_error(session, STATUS_UNAUTHORIZED, ERR_INVALID_SESSION,
+                   "Invalid login session", NULL);
         return;
     }
 

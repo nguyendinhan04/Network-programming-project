@@ -21,9 +21,10 @@
 // Khởi tạo global game state cho test
 GameState g_game_state;
 
-static int read_response_status(int test_fd) {
+static int read_response_status_and_error(int test_fd, char *out_error, size_t out_error_sz) {
     char buf[1024];
     memset(buf, 0, sizeof(buf));
+    if (out_error && out_error_sz > 0) out_error[0] = '\0';
     int n = recv(test_fd, buf, sizeof(buf) - 1, 0);
     if (n <= 0) return -1;
 
@@ -31,9 +32,17 @@ static int read_response_status(int test_fd) {
     if (!json) return -1;
 
     cJSON *st = cJSON_GetObjectItem(json, "status");
+    cJSON *err = cJSON_GetObjectItem(json, "error");
+    if (out_error && out_error_sz > 0 && err && cJSON_IsString(err)) {
+        snprintf(out_error, out_error_sz, "%s", err->valuestring);
+    }
     int status = st ? st->valueint : -1;
     cJSON_Delete(json);
     return status;
+}
+
+static int read_response_status(int test_fd) {
+    return read_response_status_and_error(test_fd, NULL, 0);
 }
 
 static int read_response_status_and_token(int test_fd, int *has_token) {
@@ -75,18 +84,22 @@ void test_access_control() {
     memset(&g_game_state, 0, sizeof(g_game_state));
     pthread_mutex_init(&g_game_state.state_mutex, NULL);
 
+    char err_code[64];
+
     printf("[TEST 1] Reject packet missing 'cmd' field ... ");
     cJSON *req1 = cJSON_Parse("{\"data\":\"hello\"}");
     router_dispatch(session_ptr, req1);
     cJSON_Delete(req1);
-    assert(read_response_status(sv[1]) == STATUS_BAD_REQUEST);
+    assert(read_response_status_and_error(sv[1], err_code, sizeof(err_code)) == STATUS_BAD_REQUEST);
+    assert(strcmp(err_code, ERR_INVALID_CMD) == 0);
     printf("PASSED (400 Bad Request)\n");
 
     printf("[TEST 2] Reject unsupported command ... ");
     cJSON *req2 = cJSON_Parse("{\"cmd\":\"HACK_DATABASE\"}");
     router_dispatch(session_ptr, req2);
     cJSON_Delete(req2);
-    assert(read_response_status(sv[1]) == STATUS_BAD_REQUEST);
+    assert(read_response_status_and_error(sv[1], err_code, sizeof(err_code)) == STATUS_BAD_REQUEST);
+    assert(strcmp(err_code, ERR_UNSUPPORTED_CMD) == 0);
     printf("PASSED (400 Bad Request)\n");
 
     printf("[TEST 3] Layer 1: Block unauthenticated request (require_auth) ... ");
@@ -94,7 +107,8 @@ void test_access_control() {
     cJSON *req3 = cJSON_Parse("{\"cmd\":\"CREATE_TEAM\",\"team_name\":\"Dragon\"}");
     router_dispatch(session_ptr, req3);
     cJSON_Delete(req3);
-    assert(read_response_status(sv[1]) == STATUS_UNAUTHORIZED);
+    assert(read_response_status_and_error(sv[1], err_code, sizeof(err_code)) == STATUS_UNAUTHORIZED);
+    assert(strcmp(err_code, ERR_AUTH_REQUIRED) == 0);
     printf("PASSED (401 Unauthorized)\n");
 
     printf("[TEST 4] Layer 2: Block non-Leader request (require_leader) ... ");
@@ -106,21 +120,24 @@ void test_access_control() {
     cJSON *req4 = cJSON_Parse("{\"cmd\":\"KICK_MEMBER\",\"token\":\"fake-token-123\",\"data\":{\"target\":\"alice\"}}");
     router_dispatch(session_ptr, req4);
     cJSON_Delete(req4);
-    assert(read_response_status(sv[1]) == STATUS_FORBIDDEN);
+    assert(read_response_status_and_error(sv[1], err_code, sizeof(err_code)) == STATUS_FORBIDDEN);
+    assert(strcmp(err_code, ERR_NOT_TEAM_LEADER) == 0);
     printf("PASSED (403 Forbidden - Valid token without Leader privileges)\n");
 
     printf("[TEST 5] Block authenticated session request missing token ... ");
     cJSON *req5 = cJSON_Parse("{\"cmd\":\"LIST_TEAMS\",\"data\":{}}");
     router_dispatch(session_ptr, req5);
     cJSON_Delete(req5);
-    assert(read_response_status(sv[1]) == STATUS_UNAUTHORIZED);
+    assert(read_response_status_and_error(sv[1], err_code, sizeof(err_code)) == STATUS_UNAUTHORIZED);
+    assert(strcmp(err_code, ERR_INVALID_TOKEN) == 0);
     printf("PASSED (401 Unauthorized)\n");
 
     printf("[TEST 6] Block command with invalid token ... ");
     cJSON *req6 = cJSON_Parse("{\"cmd\":\"LIST_TEAMS\",\"token\":\"invalid-token\",\"data\":{}}");
     router_dispatch(session_ptr, req6);
     cJSON_Delete(req6);
-    assert(read_response_status(sv[1]) == STATUS_UNAUTHORIZED);
+    assert(read_response_status_and_error(sv[1], err_code, sizeof(err_code)) == STATUS_UNAUTHORIZED);
+    assert(strcmp(err_code, ERR_INVALID_TOKEN) == 0);
     printf("PASSED (401 Unauthorized)\n");
 
     printf("[TEST 7] Reject token belonging to another session ... ");
@@ -134,7 +151,8 @@ void test_access_control() {
     cJSON *req7 = cJSON_Parse("{\"cmd\":\"LIST_TEAMS\",\"token\":\"fake-token-123\",\"data\":{}}");
     router_dispatch(other_session, req7);
     cJSON_Delete(req7);
-    assert(read_response_status(other_sv[1]) == STATUS_UNAUTHORIZED);
+    assert(read_response_status_and_error(other_sv[1], err_code, sizeof(err_code)) == STATUS_UNAUTHORIZED);
+    assert(strcmp(err_code, ERR_INVALID_TOKEN) == 0);
     session_destroy(other_sv[0]);
     close(other_sv[0]);
     close(other_sv[1]);
@@ -147,7 +165,8 @@ void test_access_control() {
     cJSON *req8 = cJSON_Parse("{\"cmd\":\"ATTACK_CASTLE\",\"token\":\"valid-test-token\",\"data\":{\"castle_id\":1}}");
     router_dispatch(session_ptr, req8);
     cJSON_Delete(req8);
-    assert(read_response_status(sv[1]) == STATUS_BAD_REQUEST);
+    assert(read_response_status_and_error(sv[1], err_code, sizeof(err_code)) == STATUS_BAD_REQUEST);
+    assert(strcmp(err_code, ERR_MATCH_NOT_RUNNING) == 0);
     printf("PASSED (400 Bad Request - Match not in progress)\n");
 
     printf("[TEST 9] REGISTER uses data payload and requires no token ... ");
@@ -220,8 +239,25 @@ void test_access_control() {
     cJSON *req15 = cJSON_Parse("{\"cmd\":\"REGISTER\",\"data\":{},\"username\":\"legacyuser\",\"password\":\"123456\"}");
     router_dispatch(session_ptr, req15);
     cJSON_Delete(req15);
-    assert(read_response_status(sv[1]) == STATUS_BAD_REQUEST);
+    assert(read_response_status_and_error(sv[1], err_code, sizeof(err_code)) == STATUS_BAD_REQUEST);
+    assert(strcmp(err_code, ERR_MISSING_CREDENTIALS) == 0);
     printf("PASSED (400 Bad Request)\n");
+
+    printf("[TEST 16] Non-object data returns INVALID_DATA error ... ");
+    cJSON *req16 = cJSON_Parse("{\"cmd\":\"REGISTER\",\"data\":123}");
+    router_dispatch(session_ptr, req16);
+    cJSON_Delete(req16);
+    assert(read_response_status_and_error(sv[1], err_code, sizeof(err_code)) == STATUS_BAD_REQUEST);
+    assert(strcmp(err_code, ERR_INVALID_DATA) == 0);
+    printf("PASSED (400 Bad Request)\n");
+
+    printf("[TEST 17] Auth error responses include standardized error codes ... ");
+    cJSON *req17 = cJSON_Parse("{\"cmd\":\"LOGIN\",\"data\":{\"username\":\"testuser\",\"password\":\"wrongpass\"}}");
+    router_dispatch(session_ptr, req17);
+    cJSON_Delete(req17);
+    assert(read_response_status_and_error(sv[1], err_code, sizeof(err_code)) == STATUS_UNAUTHORIZED);
+    assert(strcmp(err_code, ERR_INVALID_CREDENTIALS) == 0);
+    printf("PASSED (401 Unauthorized)\n");
 
     /* Existing session setup is cleaned up below. */
     session_destroy(sv[0]);
