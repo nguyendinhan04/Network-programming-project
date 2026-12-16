@@ -5,7 +5,9 @@ paths:
       tags:
         - TV2 - Lobby & Team
       summary: Liệt kê các Lobby (LIST_LOBBIES)
-      description: Trả về mọi Lobby đang chờ. Số lượng Lobby không bị giới hạn; mỗi Lobby nhận tối đa 8 team.
+      description: |
+        Trả về một trang Lobby theo thứ tự lưu trong server. Mặc định trả 20 Lobby;
+        `limit` tối đa là 20. Dùng `next_offset` của response để lấy trang tiếp theo.
       operationId: listLobbies
       x-implementation-status: implemented
       requestBody:
@@ -16,11 +18,16 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/BaseResponse'
+                $ref: '#/components/schemas/ListLobbiesResponse'
               example:
                 status: 200
                 msg: "Lobby list"
                 data:
+                  offset: 0
+                  limit: 20
+                  total: 25
+                  has_more: true
+                  next_offset: 20
                   lobbies:
                     - lobby_id: 3
                       lobby_name: "Phong Dau 101"
@@ -28,8 +35,14 @@ paths:
                       team_count: 2
                       player_count: 5
                       status: "WAITING"
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: Trường data phải là JSON object; offset phải không âm và limit phải từ 1 đến 20
         '401':
+          $ref: '#/components/responses/Unauthorized'
           description: Token thiếu hoặc không hợp lệ
+        '500':
+          $ref: '#/components/responses/InternalServerError'
 
   /cmd/CREATE_LOBBY:
     post:
@@ -38,8 +51,9 @@ paths:
       summary: Tạo Lobby (CREATE_LOBBY)
       description: |
         Tạo Lobby và team đầu tiên trong cùng một thao tác; người tạo là chủ Lobby và Leader
-        của team. `team_name` có thể được gửi cùng `lobby_name`; nếu bỏ qua, server dùng
-        username của người tạo làm tên team. Chỉ chủ Lobby được bắt đầu trận khi có ít nhất
+        của team. Cả `lobby_name` và `team_name` đều bắt buộc. Tên team bị thiếu, rỗng,
+        chỉ có khoảng trắng hoặc dài quá giới hạn sẽ bị từ chối; server không tự dùng username.
+        Chỉ chủ Lobby được bắt đầu trận khi có ít nhất
         2 team, mọi người đã thuộc team và tất cả team đều Ready.
       operationId: createLobby
       x-implementation-status: implemented
@@ -51,7 +65,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/BaseResponse'
+                $ref: '#/components/schemas/CreateLobbyResponse'
               example:
                 status: 200
                 msg: "Lobby and team created successfully"
@@ -59,6 +73,8 @@ paths:
                   lobby_id: 3
                   lobby_name: "Phong Dau 101"
                   owner: "alice"
+                  team_count: 1
+                  player_count: 1
                   status: "WAITING"
                   team:
                     team_id: 12
@@ -71,11 +87,38 @@ paths:
                         role: "LEADER"
                         ready: false
         '400':
-          description: Tên Lobby không hợp lệ
+          description: Trường data phải là JSON object; tên Lobby hoặc tên team đầu tiên không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BaseResponse'
+              examples:
+                invalidLobbyName:
+                  summary: Tên Lobby không hợp lệ
+                  value:
+                    status: 400
+                    msg: "Invalid lobby name"
+                    error: "INVALID_LOBBY_NAME"
+                missingTeamName:
+                  summary: Thiếu tên team đầu tiên
+                  value:
+                    status: 400
+                    msg: "A first team name is required to create a lobby."
+                    error: "MISSING_TEAM_NAME"
+                invalidTeamName:
+                  summary: Tên team rỗng, chỉ có khoảng trắng hoặc quá dài
+                  value:
+                    status: 400
+                    msg: "Invalid team name"
+                    error: "INVALID_TEAM_NAME"
         '401':
+          $ref: '#/components/responses/Unauthorized'
           description: Token thiếu hoặc không hợp lệ
         '409':
-          description: Tên Lobby hoặc tên team đã tồn tại
+          $ref: '#/components/responses/Conflict'
+          description: Tên Lobby hoặc tên team đã tồn tại, hoặc người tạo đang ở Lobby/team khác
+        '500':
+          $ref: '#/components/responses/InternalServerError'
 
   /cmd/JOIN_LOBBY:
     post:
@@ -93,19 +136,23 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/BaseResponse'
+                $ref: '#/components/schemas/JoinLobbyResponse'
               example:
                 status: 200
                 msg: "Joined the lobby successfully"
                 data:
                   lobby_id: 3
         '400':
-          description: lobby_id không hợp lệ
+          $ref: '#/components/responses/BadRequest'
+          description: Trường data phải là JSON object hoặc lobby_id không hợp lệ
         '401':
+          $ref: '#/components/responses/Unauthorized'
           description: Token thiếu hoặc không hợp lệ
         '404':
+          $ref: '#/components/responses/NotFound'
           description: Không tìm thấy Lobby
         '409':
+          $ref: '#/components/responses/Conflict'
           description: Trận đấu đã bắt đầu hoặc người chơi đã ở trong Lobby khác
 
   /cmd/LEAVE_LOBBY:
@@ -131,9 +178,14 @@ paths:
               example:
                 status: 200
                 msg: "Left the lobby"
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: Trường data bị thiếu hoặc không phải JSON object
         '401':
+          $ref: '#/components/responses/Unauthorized'
           description: Token thiếu hoặc không hợp lệ
         '409':
+          $ref: '#/components/responses/Conflict'
           description: Người chơi hiện không thuộc Lobby
 
   /cmd/CREATE_TEAM:
@@ -154,12 +206,13 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/BaseResponse'
+                $ref: '#/components/schemas/TeamSnapshotResponse'
               example:
                 status: 200
                 msg: "Team created successfully"
                 data:
                   team_id: 12
+                  lobby_id: 3
                   team_name: "Phoenix"
                   member_count: 1
                   is_ready: false
@@ -168,11 +221,16 @@ paths:
                       role: "LEADER"
                       ready: false
         '400':
-          description: team_name không hợp lệ
+          $ref: '#/components/responses/BadRequest'
+          description: Trường data phải là JSON object hoặc team_name không hợp lệ
         '401':
+          $ref: '#/components/responses/Unauthorized'
           description: Token thiếu hoặc không hợp lệ
         '409':
+          $ref: '#/components/responses/Conflict'
           description: Tên team đã tồn tại, người chơi đã thuộc team, Lobby đủ 8 team hoặc trận đã bắt đầu
+        '500':
+          $ref: '#/components/responses/InternalServerError'
 
   /cmd/DISBAND_TEAM:
     post:
@@ -190,11 +248,17 @@ paths:
       responses:
         '200':
           description: Giải tán team thành công
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: Trường data bị thiếu hoặc không phải JSON object
         '401':
+          $ref: '#/components/responses/Unauthorized'
           description: Token thiếu hoặc không hợp lệ
         '403':
+          $ref: '#/components/responses/Forbidden'
           description: Người gửi không phải team leader
         '409':
+          $ref: '#/components/responses/Conflict'
           description: Người gửi không thuộc team hoặc trận đã bắt đầu
 
   /cmd/LIST_TEAMS:
@@ -213,19 +277,29 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/BaseResponse'
+                $ref: '#/components/schemas/ListTeamsResponse'
               example:
                 status: 200
                 msg: "Team list"
                 data:
                   teams:
                     - team_id: 12
+                      lobby_id: 3
                       team_name: "Phoenix"
                       member_count: 2
                       leader: "alice"
                       is_ready: false
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: Trường data bị thiếu hoặc không phải JSON object
         '401':
+          $ref: '#/components/responses/Unauthorized'
           description: Token thiếu hoặc không hợp lệ
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: Người gửi không thuộc Lobby
+        '500':
+          $ref: '#/components/responses/InternalServerError'
 
   /cmd/LIST_MEMBERS:
     post:
@@ -243,12 +317,13 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/BaseResponse'
+                $ref: '#/components/schemas/TeamSnapshotResponse'
               example:
                 status: 200
                 msg: "Team member list"
                 data:
                   team_id: 12
+                  lobby_id: 3
                   team_name: "Phoenix"
                   member_count: 2
                   is_ready: false
@@ -260,8 +335,10 @@ paths:
                       role: "MEMBER"
                       ready: true
         '400':
-          description: team_id không hợp lệ hoặc không tìm thấy team
+          $ref: '#/components/responses/BadRequest'
+          description: Trường data phải là JSON object, team_id không hợp lệ hoặc không tìm thấy team
         '401':
+          $ref: '#/components/responses/Unauthorized'
           description: Token thiếu hoặc không hợp lệ
 
   /cmd/REQUEST_JOIN:
@@ -280,18 +357,24 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/BaseResponse'
+                $ref: '#/components/schemas/RequestJoinResponse'
               example:
                 status: 200
                 msg: "Join request sent"
                 data:
                   request_id: 27
         '400':
-          description: team_id không hợp lệ hoặc không tìm thấy team
+          $ref: '#/components/responses/BadRequest'
+          description: Trường data phải là JSON object, team_id không hợp lệ hoặc không tìm thấy team
         '401':
+          $ref: '#/components/responses/Unauthorized'
           description: Token thiếu hoặc không hợp lệ
         '409':
+          $ref: '#/components/responses/Conflict'
           description: Người gửi đã thuộc team, team đầy, leader offline hoặc đã có yêu cầu đang chờ
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+          description: Dữ liệu leader của team không hợp lệ
 
   /cmd/APPROVE_JOIN:
     post:
@@ -307,12 +390,16 @@ paths:
         '200':
           description: Yêu cầu được xử lý
         '400':
-          description: request_id hoặc accept không hợp lệ
+          $ref: '#/components/responses/BadRequest'
+          description: Trường data phải là JSON object hoặc request_id/accept không hợp lệ
         '401':
+          $ref: '#/components/responses/Unauthorized'
           description: Token thiếu hoặc không hợp lệ
         '403':
+          $ref: '#/components/responses/Forbidden'
           description: Người gửi không phải leader của team liên quan
         '409':
+          $ref: '#/components/responses/Conflict'
           description: Yêu cầu hết hiệu lực, người chơi không còn tự do hoặc team đã đầy
 
   /cmd/INVITE_PLAYER:
@@ -331,19 +418,23 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/BaseResponse'
+                $ref: '#/components/schemas/InvitePlayerResponse'
               example:
                 status: 200
                 msg: "Invitation sent"
                 data:
                   invite_id: 31
         '400':
-          description: username không hợp lệ hoặc tự mời chính mình
+          $ref: '#/components/responses/BadRequest'
+          description: Trường data phải là JSON object hoặc username không hợp lệ/tự mời chính mình
         '401':
+          $ref: '#/components/responses/Unauthorized'
           description: Token thiếu hoặc không hợp lệ
         '403':
+          $ref: '#/components/responses/Forbidden'
           description: Người gửi không phải team leader
         '409':
+          $ref: '#/components/responses/Conflict'
           description: Người được mời không online, đã thuộc team, team đầy hoặc đã có lời mời đang chờ
 
   /cmd/RESPOND_INVITE:
@@ -360,10 +451,13 @@ paths:
         '200':
           description: Lời mời được xử lý
         '400':
-          description: invite_id hoặc accept không hợp lệ
+          $ref: '#/components/responses/BadRequest'
+          description: Trường data phải là JSON object hoặc invite_id/accept không hợp lệ
         '401':
+          $ref: '#/components/responses/Unauthorized'
           description: Token thiếu hoặc không hợp lệ
         '409':
+          $ref: '#/components/responses/Conflict'
           description: Lời mời không tồn tại, không thuộc người gửi, đã hết hiệu lực hoặc team đầy
 
   /cmd/LEAVE_TEAM:
@@ -383,9 +477,14 @@ paths:
       responses:
         '200':
           description: Rời team thành công
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: Trường data bị thiếu hoặc không phải JSON object
         '401':
+          $ref: '#/components/responses/Unauthorized'
           description: Token thiếu hoặc không hợp lệ
         '409':
+          $ref: '#/components/responses/Conflict'
           description: Người gửi không thuộc team hoặc trận đã bắt đầu
 
   /cmd/KICK_MEMBER:
@@ -393,7 +492,10 @@ paths:
       tags:
         - TV2 - Lobby & Team
       summary: Xóa thành viên khỏi team (KICK_MEMBER)
-      description: Chỉ leader được kick thành viên khác trong cùng team; leader không thể tự kick mình.
+      description: |
+        Chỉ leader được kick thành viên khác trong cùng team; leader không thể tự kick mình.
+        Server gửi TEAM_UPDATE với action=MEMBER_KICKED tới các thành viên Lobby, bao gồm cả
+        người vừa bị kick.
       operationId: kickMember
       x-implementation-status: implemented
       requestBody:
@@ -402,12 +504,16 @@ paths:
         '200':
           description: Kick thành viên thành công
         '400':
-          description: target không hợp lệ hoặc không thuộc team
+          $ref: '#/components/responses/BadRequest'
+          description: Trường data phải là JSON object hoặc target không hợp lệ/không thuộc team
         '401':
+          $ref: '#/components/responses/Unauthorized'
           description: Token thiếu hoặc không hợp lệ
         '403':
+          $ref: '#/components/responses/Forbidden'
           description: Người gửi không phải team leader
         '409':
+          $ref: '#/components/responses/Conflict'
           description: Người gửi không thuộc team hoặc trận đã bắt đầu
 
   /cmd/TOGGLE_READY:
@@ -427,10 +533,13 @@ paths:
         '200':
           description: Cập nhật Ready thành công
         '400':
-          description: ready không phải boolean
+          $ref: '#/components/responses/BadRequest'
+          description: Trường data phải là JSON object hoặc ready không phải boolean
         '401':
+          $ref: '#/components/responses/Unauthorized'
           description: Token thiếu hoặc không hợp lệ
         '409':
+          $ref: '#/components/responses/Conflict'
           description: Người gửi không thuộc team hoặc trận đã bắt đầu
 
 components:
@@ -444,7 +553,9 @@ components:
           example:
             cmd: LIST_LOBBIES
             token: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
-            data: {}
+            data:
+              offset: 0
+              limit: 20
     CreateLobbyRequest:
       required: true
       content:
@@ -456,6 +567,7 @@ components:
             token: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
             data:
               lobby_name: "Phong Dau 101"
+              team_name: "Phoenix"
     JoinLobbyRequest:
       required: true
       content:
@@ -626,9 +738,214 @@ components:
         msg:
           type: string
           example: "Thanh cong"
+        error:
+          type: string
+          enum:
+            - INVALID_LOBBY_NAME
+            - MISSING_TEAM_NAME
+            - INVALID_TEAM_NAME
+          description: Optional stable code currently defined for CREATE_LOBBY validation errors.
         data:
           type: object
           nullable: true
+
+    LobbySummary:
+      type: object
+      required: [lobby_id, lobby_name, owner, team_count, player_count, status]
+      properties:
+        lobby_id:
+          type: integer
+          minimum: 1
+        lobby_name:
+          type: string
+        owner:
+          type: string
+        team_count:
+          type: integer
+          minimum: 0
+          maximum: 8
+        player_count:
+          type: integer
+          minimum: 0
+          maximum: 24
+        status:
+          type: string
+          enum: [WAITING, PLAYING]
+
+    TeamMember:
+      type: object
+      required: [username, role, ready]
+      properties:
+        username:
+          type: string
+        role:
+          type: string
+          enum: [LEADER, MEMBER]
+        ready:
+          type: boolean
+
+    TeamSnapshot:
+      type: object
+      required: [team_id, lobby_id, team_name, member_count, is_ready, members]
+      properties:
+        team_id:
+          type: integer
+          minimum: 1
+        lobby_id:
+          type: integer
+          minimum: 1
+        team_name:
+          type: string
+        member_count:
+          type: integer
+          minimum: 1
+          maximum: 3
+        is_ready:
+          type: boolean
+        members:
+          type: array
+          maxItems: 3
+          items:
+            $ref: '#/components/schemas/TeamMember'
+
+    CreateLobbyResponse:
+      allOf:
+        - $ref: '#/components/schemas/BaseResponse'
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [lobby_id, lobby_name, owner, team_count, player_count, status, team]
+              properties:
+                lobby_id:
+                  type: integer
+                  minimum: 1
+                lobby_name:
+                  type: string
+                owner:
+                  type: string
+                team_count:
+                  type: integer
+                  minimum: 1
+                player_count:
+                  type: integer
+                  minimum: 1
+                status:
+                  type: string
+                  const: WAITING
+                team:
+                  $ref: '#/components/schemas/TeamSnapshot'
+
+    ListLobbiesResponse:
+      allOf:
+        - $ref: '#/components/schemas/BaseResponse'
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [lobbies, offset, limit, total, has_more, next_offset]
+              properties:
+                lobbies:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/LobbySummary'
+                offset:
+                  type: integer
+                  minimum: 0
+                limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 20
+                total:
+                  type: integer
+                  minimum: 0
+                has_more:
+                  type: boolean
+                next_offset:
+                  type: integer
+                  minimum: 0
+
+    TeamSnapshotResponse:
+      allOf:
+        - $ref: '#/components/schemas/BaseResponse'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/TeamSnapshot'
+
+    ListTeamsResponse:
+      allOf:
+        - $ref: '#/components/schemas/BaseResponse'
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [teams]
+              properties:
+                teams:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/TeamSummary'
+
+    JoinLobbyResponse:
+      allOf:
+        - $ref: '#/components/schemas/BaseResponse'
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [lobby_id]
+              properties:
+                lobby_id:
+                  type: integer
+                  minimum: 1
+
+    RequestJoinResponse:
+      allOf:
+        - $ref: '#/components/schemas/BaseResponse'
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [request_id]
+              properties:
+                request_id:
+                  type: integer
+                  minimum: 1
+
+    InvitePlayerResponse:
+      allOf:
+        - $ref: '#/components/schemas/BaseResponse'
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [invite_id]
+              properties:
+                invite_id:
+                  type: integer
+                  minimum: 1
+
+    TeamSummary:
+      type: object
+      required: [team_id, lobby_id, team_name, member_count, is_ready, leader]
+      properties:
+        team_id:
+          type: integer
+          minimum: 1
+        lobby_id:
+          type: integer
+          minimum: 1
+        team_name:
+          type: string
+        member_count:
+          type: integer
+          minimum: 1
+          maximum: 3
+        is_ready:
+          type: boolean
+        leader:
+          type: string
 
     EmptyCommandData:
       type: object
@@ -643,7 +960,17 @@ components:
             cmd:
               const: LIST_LOBBIES
             data:
-              $ref: '#/components/schemas/EmptyCommandData'
+              type: object
+              properties:
+                offset:
+                  type: integer
+                  minimum: 0
+                  default: 0
+                limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 20
+                  default: 20
     CreateLobbyRequest:
       allOf:
         - $ref: '#/components/schemas/BaseAuthenticatedRequest'
@@ -653,13 +980,19 @@ components:
               const: CREATE_LOBBY
             data:
               type: object
-              required: [lobby_name]
+              required: [lobby_name, team_name]
               properties:
                 lobby_name:
                   type: string
+                  minLength: 1
+                  maxLength: 31
+                  x-max-bytes: 31
                 team_name:
                   type: string
-                  description: Optional. Defaults to the creator's username.
+                  minLength: 1
+                  maxLength: 31
+                  description: Required first team name; empty, whitespace-only, and overlong names are rejected.
+                  x-max-bytes: 31
     JoinLobbyRequest:
       allOf:
         - $ref: '#/components/schemas/BaseAuthenticatedRequest'
@@ -827,3 +1160,102 @@ components:
               properties:
                 ready:
                   type: boolean
+
+  responses:
+    BadRequest:
+      description: Request data is missing, malformed, or invalid for the command.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/BaseResponse'
+              - type: object
+                properties:
+                  status:
+                    const: 400
+          example:
+            status: 400
+            msg: "Invalid request data"
+
+    Unauthorized:
+      description: Authentication is required or the supplied token is invalid.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/BaseResponse'
+              - type: object
+                properties:
+                  status:
+                    const: 401
+          examples:
+            loginRequired:
+              summary: The client is not logged in
+              value:
+                status: 401
+                msg: "You must log in before performing this action"
+            invalidToken:
+              summary: The token is invalid or belongs to another session
+              value:
+                status: 401
+                msg: "Invalid authentication token"
+
+    Forbidden:
+      description: The authenticated user does not have permission to perform the command.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/BaseResponse'
+              - type: object
+                properties:
+                  status:
+                    const: 403
+          example:
+            status: 403
+            msg: "Only the team Leader can perform this action"
+
+    NotFound:
+      description: The requested Lobby or resource was not found.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/BaseResponse'
+              - type: object
+                properties:
+                  status:
+                    const: 404
+          example:
+            status: 404
+            msg: "Lobby not found"
+
+    Conflict:
+      description: The command conflicts with the current Lobby, team, or match state.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/BaseResponse'
+              - type: object
+                properties:
+                  status:
+                    const: 409
+          example:
+            status: 409
+            msg: "The requested operation conflicts with the current state"
+
+    InternalServerError:
+      description: Server gặp lỗi nội bộ; msg được tạo theo từng handler và không phải mã lỗi ổn định.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/BaseResponse'
+              - type: object
+                properties:
+                  status:
+                    const: 500
+          example:
+            status: 500
+            msg: "Could not create the requested response"

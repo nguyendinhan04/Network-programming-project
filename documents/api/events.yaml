@@ -88,7 +88,10 @@ paths:
       tags:
         - Server Push Events
       summary: Sự kiện thông tin phòng thay đổi (LOBBY_UPDATED)
-      description: Server thông báo thay đổi danh sách/trạng thái Lobby để client cập nhật sảnh.
+      description: |
+        Server broadcast khi Lobby được tạo, có người vào/rời, team được tạo/giải tán hoặc
+        người chơi rời team. Payload bình thường chứa toàn bộ tóm tắt Lobby cùng action;
+        khi Lobby bị xóa, payload chỉ gồm lobby_id, lobby_name và action=DELETED.
       operationId: eventLobbyUpdated
       x-implementation-status: implemented
       responses:
@@ -98,22 +101,47 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [event, payload]
                 properties:
                   event:
                     type: string
-                    example: "LOBBY_UPDATED"
-                  lobby_id:
-                    type: integer
-                    example: 1
+                    const: LOBBY_UPDATED
                   payload:
                     type: object
+                    required: [lobby_id, lobby_name, action]
                     properties:
+                      lobby_id:
+                        type: integer
+                        example: 1
+                      lobby_name:
+                        type: string
+                        example: "Phong Dau 101"
+                      owner:
+                        type: string
+                        example: "alice"
+                      team_count:
+                        type: integer
+                        minimum: 0
+                        example: 2
+                      player_count:
+                        type: integer
+                        minimum: 0
+                        example: 5
                       status:
                         type: string
-                        example: "WAITING"
-                      total_players:
-                        type: integer
-                        example: 6
+                        enum: [WAITING, PLAYING]
+                        example: WAITING
+                      action:
+                        type: string
+                        enum:
+                          - CREATED
+                          - PLAYER_JOINED
+                          - PLAYER_LEFT
+                          - TEAM_CREATED
+                          - TEAM_DISBANDED
+                          - TEAM_MEMBER_LEFT
+                          - DELETED
+                        example: PLAYER_JOINED
 
   /events/JOIN_REQUEST:
     get:
@@ -345,6 +373,9 @@ paths:
                       team_id:
                         type: integer
                         example: 12
+                      lobby_id:
+                        type: integer
+                        example: 3
                       team_name:
                         type: string
                         example: "Phoenix"
@@ -354,9 +385,9 @@ paths:
                           - CREATED
                           - MEMBER_JOINED
                           - MEMBER_LEFT
-                          - DISBANDED
                           - MEMBER_KICKED
                           - READY_CHANGED
+                          - DISBANDED
                         example: READY_CHANGED
                       member_count:
                         type: integer
