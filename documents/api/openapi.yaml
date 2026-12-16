@@ -118,6 +118,8 @@ paths:
     $ref: './events.yaml#/paths/~1events~1TEAM_STOCK'
   /events/MATCH_RESULT:
     $ref: './events.yaml#/paths/~1events~1MATCH_RESULT'
+  /events/CASTLE_UPDATED:
+    $ref: './events.yaml#/paths/~1events~1CASTLE_UPDATED'
   /events/CASTLE_OCCUPIED:
     $ref: './events.yaml#/paths/~1events~1CASTLE_OCCUPIED'
   /events/LOBBY_UPDATED:
@@ -145,7 +147,7 @@ components:
       properties:
         status:
           type: integer
-          description: Mã trạng thái kiểu HTTP; castle API còn dùng 460-466 và 560.
+          description: Mã trạng thái kiểu HTTP. Các lệnh lâu đài dùng 200, 400, 401, 403, 409 và 500.
           example: 200
         msg:
           type: string
@@ -179,24 +181,16 @@ components:
 
     ErrorResponse:
       type: object
-      required:
-        - status
-        - error
-        - msg
+      required: [status, msg]
       properties:
-        status:
-          type: integer
-          example: 409
+        status: {type: integer, example: 409}
         error:
           type: string
-          description: Mã lỗi máy đọc được (ví dụ INSUFFICIENT_RESOURCES)
-          example: "INSUFFICIENT_RESOURCES"
-        msg:
-          type: string
-          example: "Not enough resources."
+          description: Mã lỗi máy đọc được khi phản hồi có mã chi tiết.
+          example: INSUFFICIENT_RESOURCES
+        msg: {type: string, example: Not enough resources.}
         data:
-          type: object
-          nullable: true
+          type: [object, 'null']
           description: Dữ liệu bổ sung của một số lỗi (ví dụ MINE_LOCKED có site_id, unlock_at)
 
     TeamStock:
@@ -211,22 +205,45 @@ components:
         catapult: { type: integer, example: 0 }
         cannon: { type: integer, example: 0 }
 
+    CastleDefenseLayer:
+      type: object
+      required: [item, def]
+      properties:
+        item:
+          type: string
+          enum: [fence, wood_wall, stone_wall, legend_wall]
+        def: {type: integer, minimum: 0}
+
     CastleInfo:
       type: object
+      required: [castle_id, owner_team_id, owner_name, def_total, def_layer_count, def_layers, question_open, revision]
       properties:
-        castle_id:
-          type: integer
-          example: 1
-        owner_team_id:
-          type: integer
-          description: ID đội đang giữ (-1 là thành trung lập)
-          example: 10
-        def_total:
-          type: integer
-          description: Tổng điểm phòng thủ
-          example: 120
+        castle_id: {type: integer, minimum: 1, maximum: 3}
+        owner_team_id: {type: integer, description: ID đội giữ thành. -1 là thành trung lập.}
+        owner_name: {type: string, description: Tên đội giữ thành. Chuỗi rỗng khi thành trung lập.}
+        def_total: {type: integer, minimum: 0, description: Tổng điểm thủ của các lớp tường.}
+        def_layer_count: {type: integer, minimum: 0, maximum: 8}
         def_layers:
           type: array
           items:
-            type: string
-          example: ["stone_wall", "wood_wall"]
+            $ref: '#/components/schemas/CastleDefenseLayer'
+          maxItems: 8
+          description: Các lớp tường theo thứ tự từ ngoài vào trong.
+        question_open:
+          type: boolean
+          description: True khi thành không còn tường. Đội sở hữu vẫn không thể mở câu hỏi chiếm thành của mình.
+        revision:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+          description: Phiên bản trạng thái thành, dùng làm expected_revision khi gắn hoặc phá tường.
+      example:
+        castle_id: 1
+        owner_team_id: 2
+        owner_name: Beta
+        def_total: 1000
+        def_layer_count: 1
+        def_layers:
+          - {item: wood_wall, def: 1000}
+        question_open: false
+        revision: 44

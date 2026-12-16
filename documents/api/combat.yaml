@@ -1,11 +1,10 @@
 paths:
   /cmd/GET_CASTLE_INFO:
     post:
-      tags:
-        - TV4 - Combat & Castle
+      tags: [TV4 - Combat & Castle]
       summary: Lấy thông tin trạng thái các lâu đài (GET_CASTLE_INFO)
-      description: |
-        Truy vấn thông tin của 3 lâu đài trên bản đồ: đội đang chiếm đóng (`owner_team_id`), các lớp giáp phòng thủ (`def_layers`), tổng điểm thủ (`def_total`).
+      description: Gửi data.castle_id để lấy một lâu đài, hoặc data rỗng để lấy cả ba. Kết quả luôn nằm trong
+        mảng data.castles.
       operationId: getCastleStatus
       requestBody:
         required: true
@@ -13,25 +12,15 @@ paths:
           application/json:
             schema:
               type: object
-              required:
-                - cmd
-                - token
-                - data
+              required: [cmd, token, data]
               properties:
-                cmd:
-                  type: string
-                  example: "GET_CASTLE_INFO"
-                token:
-                  type: string
-                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+                cmd: {type: string, example: GET_CASTLE_INFO, const: GET_CASTLE_INFO}
+                token: {type: string, example: c4ca4238-a0b9-4d7a-85d9-76295ea9121f}
                 data:
                   type: object
                   properties:
-                    castle_id:
-                      type: integer
-                      minimum: 1
-                      maximum: 3
-                      description: Bỏ trường này để lấy cả ba lâu đài.
+                    castle_id: {type: integer, minimum: 1, maximum: 3, description: Bỏ trường này để lấy cả ba
+                        lâu đài.}
       responses:
         '200':
           description: Trạng thái chi tiết các lâu đài
@@ -39,36 +28,92 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [status, msg, data]
                 properties:
-                  status:
-                    type: integer
-                    example: 200
+                  status: {type: integer, const: 200}
+                  msg: {type: string}
                   data:
                     type: object
+                    required: [castles]
                     properties:
                       castles:
                         type: array
                         items:
-                          $ref: './openapi.yaml#/components/schemas/CastleInfo'
+                          $ref: ./openapi.yaml#/components/schemas/CastleInfo
+                        minItems: 1
+                        maxItems: 3
+              examples:
+                ONE_CASTLE:
+                  value:
+                    status: 200
+                    msg: Castle information ready.
+                    data:
+                      castles:
+                        - castle_id: 1
+                          owner_team_id: 2
+                          owner_name: Beta
+                          def_total: 1000
+                          def_layer_count: 1
+                          def_layers:
+                            - {item: wood_wall, def: 1000}
+                          question_open: false
+                          revision: 44
         '400':
-          description: Yêu cầu sai hoặc trận chưa chạy hay đã hết hạn.
+          description: Dữ liệu không hợp lệ hoặc trận chưa chạy hay đã hết hạn. INVALID_FIELD có thể kèm data.field.
           content:
             application/json:
-              example: {"status": 400, "msg": "Invalid castle radar request.", "error": "INVALID_FIELD", "data": {"field": "castle_id"}}
-        '401':
-          description: Phiên xác thực không hợp lệ.
+              schema:
+                $ref: ./openapi.yaml#/components/schemas/ErrorResponse
+              examples:
+                INVALID_FIELD:
+                  value:
+                    status: 400
+                    msg: Invalid castle radar request.
+                    error: INVALID_FIELD
+                    data: {field: castle_id}
+                MATCH_NOT_RUNNING:
+                  value: {status: 400, msg: The match is not running., error: MATCH_NOT_RUNNING}
+                MATCH_ENDED:
+                  value: {status: 400, msg: The match has ended., error: MATCH_ENDED}
+                ROUTER_MATCH_REQUIRED:
+                  value: {status: 400, msg: The match has not started or has already ended, error: MATCH_NOT_RUNNING}
+                ROUTER_INVALID_DATA:
+                  value: {status: 400, msg: The 'data' field must be an object, error: INVALID_DATA}
+        '401': &castle_auth_required
+          description: Chưa đăng nhập hoặc token không thuộc phiên của kết nối.
+          content:
+            application/json:
+              schema:
+                $ref: ./openapi.yaml#/components/schemas/ErrorResponse
+              examples:
+                LOGIN_REQUIRED:
+                  value: {status: 401, msg: You must log in before performing this action, error: AUTH_REQUIRED}
+                INVALID_TOKEN:
+                  value: {status: 401, msg: Invalid authentication token, error: INVALID_TOKEN}
         '403':
-          description: Người chơi không thuộc đội đang tham gia trận.
+          description: Người chơi không thuộc đội đang tham gia trận. Handler có thể trả NOT_TEAM_MEMBER hoặc
+            PLAYER_NOT_IN_GAME.
+          content:
+            application/json:
+              schema:
+                $ref: ./openapi.yaml#/components/schemas/ErrorResponse
+              examples:
+                NOT_TEAM_MEMBER:
+                  value: {status: 403, msg: You are not on a participating team., error: NOT_TEAM_MEMBER}
         '500':
-          description: Lỗi nội bộ (INTERNAL_ERROR nếu do handler TV4 trả). Dữ liệu câu hỏi lâu đài chưa sẵn sàng (CASTLE_UNAVAILABLE).
+          description: Lỗi nội bộ (INTERNAL_ERROR nếu do handler TV4 trả). Dữ liệu câu hỏi lâu đài chưa sẵn sàng
+            (CASTLE_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: ./openapi.yaml#/components/schemas/ErrorResponse
 
   /cmd/EQUIP_DEFENSE:
     post:
-      tags:
-        - TV4 - Combat & Castle
+      tags: [TV4 - Combat & Castle]
       summary: Gia cố phòng thủ cho lâu đài (EQUIP_DEFENSE)
-      description: |
-        Đặt thêm tường từ kho đồ (`stock`) vào lâu đài mà đội đang chiếm đóng để tăng giáp bảo vệ.
+      description: Gắn một tường từ kho đội vào thành mình sở hữu. Dùng expected_revision từ trạng thái mới nhất.
+        Thành công phát CASTLE_UPDATED cho lobby. Số tường còn lại nằm trong phản hồi lệnh.
       operationId: defendCastle
       requestBody:
         required: true
@@ -76,33 +121,19 @@ paths:
           application/json:
             schema:
               type: object
-              required:
-                - cmd
-                - token
-                - data
+              required: [cmd, token, data]
               properties:
-                cmd:
-                  type: string
-                  example: "EQUIP_DEFENSE"
-                token:
-                  type: string
-                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+                cmd: {type: string, example: EQUIP_DEFENSE, const: EQUIP_DEFENSE}
+                token: {type: string, example: c4ca4238-a0b9-4d7a-85d9-76295ea9121f}
                 data:
                   type: object
-                  required:
-                    - castle_id
-                    - item
-                    - expected_revision
+                  required: [castle_id, item, expected_revision]
                   properties:
-                    castle_id:
-                      type: integer
-                      minimum: 1
-                      maximum: 3
-                      example: 1
+                    castle_id: {type: integer, minimum: 1, maximum: 3, example: 1}
                     item:
                       type: string
-                      enum: ["fence", "wood_wall", "stone_wall", "legend_wall"]
-                      example: "wood_wall"
+                      enum: [fence, wood_wall, stone_wall, legend_wall]
+                      example: wood_wall
                     expected_revision:
                       type: integer
                       minimum: 1
@@ -110,34 +141,105 @@ paths:
                       description: Revision của thành đang hiển thị trên radar.
       responses:
         '200':
-          description: Gia cố thành công. Data trả `castle`, `item` và `stock_remaining` của đội thực hiện.
+          description: Đã gắn tường
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, msg, data]
+                properties:
+                  status: {type: integer, const: 200}
+                  msg: {type: string}
+                  data:
+                    type: object
+                    required: [castle, item, stock_remaining]
+                    properties:
+                      castle:
+                        $ref: ./openapi.yaml#/components/schemas/CastleInfo
+                      item:
+                        type: string
+                        enum: [fence, wood_wall, stone_wall, legend_wall]
+                      stock_remaining: {type: integer, minimum: 0}
+              examples:
+                WALL_EQUIPPED:
+                  value:
+                    status: 200
+                    msg: Team Beta added a wall to Castle 1.
+                    data:
+                      castle:
+                        castle_id: 1
+                        owner_team_id: 2
+                        owner_name: Beta
+                        def_total: 1000
+                        def_layer_count: 1
+                        def_layers:
+                          - {item: wood_wall, def: 1000}
+                        question_open: false
+                        revision: 44
+                      item: wood_wall
+                      stock_remaining: 1
         '400':
-          description: Yêu cầu sai hoặc trận chưa chạy hay đã hết hạn.
-        '401':
-          description: Phiên xác thực không hợp lệ.
+          description: Dữ liệu không hợp lệ hoặc trận chưa chạy hay đã hết hạn. INVALID_FIELD có thể kèm data.field.
+          content:
+            application/json:
+              schema:
+                $ref: ./openapi.yaml#/components/schemas/ErrorResponse
+              examples:
+                INVALID_FIELD:
+                  value:
+                    status: 400
+                    msg: Invalid wall equip request.
+                    error: INVALID_FIELD
+                    data: {field: expected_revision}
+                MATCH_NOT_RUNNING:
+                  value: {status: 400, msg: The match is not running., error: MATCH_NOT_RUNNING}
+                MATCH_ENDED:
+                  value: {status: 400, msg: The match has ended., error: MATCH_ENDED}
+                ROUTER_MATCH_REQUIRED:
+                  value: {status: 400, msg: The match has not started or has already ended, error: MATCH_NOT_RUNNING}
+                ROUTER_INVALID_DATA:
+                  value: {status: 400, msg: The 'data' field must be an object, error: INVALID_DATA}
+        '401': *castle_auth_required
         '403':
           description: Người chơi không thuộc đội đang tham gia trận. Đội gửi lệnh không sở hữu thành (NOT_CASTLE_OWNER).
+            Handler có thể trả NOT_TEAM_MEMBER hoặc PLAYER_NOT_IN_GAME.
+          content:
+            application/json:
+              schema:
+                $ref: ./openapi.yaml#/components/schemas/ErrorResponse
+              examples:
+                NOT_TEAM_MEMBER:
+                  value: {status: 403, msg: You are not on a participating team., error: NOT_TEAM_MEMBER}
+                NOT_CASTLE_OWNER:
+                  value: {status: 403, msg: Only the castle owner can equip walls., error: NOT_CASTLE_OWNER}
         '409':
-          description: Revision của thành đã cũ (STALE_CASTLE). Thành đã đủ 8 lớp tường (DEFENSE_LIMIT). Kho đội đã hết loại tường được chọn (OUT_OF_STOCK).
+          description: Revision của thành đã cũ (STALE_CASTLE). Thành đã đủ 8 lớp tường (DEFENSE_LIMIT). Kho
+            đội đã hết loại tường được chọn (OUT_OF_STOCK).
           content:
             application/json:
               examples:
                 STALE_CASTLE:
-                  value: {"status": 409, "msg": "The castle changed. Refresh its defenses and try again.", "error": "STALE_CASTLE"}
+                  value: {status: 409, msg: The castle changed. Refresh its defenses and try again., error: STALE_CASTLE}
                 DEFENSE_LIMIT:
-                  value: {"status": 409, "msg": "The castle already has the maximum number of walls.", "error": "DEFENSE_LIMIT"}
+                  value: {status: 409, msg: The castle already has the maximum number of walls., error: DEFENSE_LIMIT}
                 OUT_OF_STOCK:
-                  value: {"status": 409, "msg": "Your team has no walls of that type in stock.", "error": "OUT_OF_STOCK"}
+                  value: {status: 409, msg: Your team has no walls of that type in stock., error: OUT_OF_STOCK}
+              schema:
+                $ref: ./openapi.yaml#/components/schemas/ErrorResponse
         '500':
           description: Lỗi nội bộ (INTERNAL_ERROR nếu do handler TV4 trả).
+          content:
+            application/json:
+              schema:
+                $ref: ./openapi.yaml#/components/schemas/ErrorResponse
 
   /cmd/ATTACK_CASTLE:
     post:
-      tags:
-        - TV4 - Combat & Castle
+      tags: [TV4 - Combat & Castle]
       summary: Tấn công công phá lâu đài (ATTACK_CASTLE)
-      description: |
-        Sử dụng vũ khí công thành (`ballista`, `catapult`, `cannon`) từ kho để phá hủy lớp phòng thủ lâu đài đối phương.
+      description: Dùng vũ khí phá lớp tường ngoài của thành không thuộc đội mình. Sức công phải lớn hơn hoặc
+        bằng điểm thủ của lớp ngoài. Dùng expected_revision từ trạng thái mới nhất. Thành công phát CASTLE_UPDATED
+        cho lobby. Số vũ khí còn lại nằm trong phản hồi lệnh.
       operationId: attackCastle
       requestBody:
         required: true
@@ -145,33 +247,19 @@ paths:
           application/json:
             schema:
               type: object
-              required:
-                - cmd
-                - token
-                - data
+              required: [cmd, token, data]
               properties:
-                cmd:
-                  type: string
-                  example: "ATTACK_CASTLE"
-                token:
-                  type: string
-                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+                cmd: {type: string, example: ATTACK_CASTLE, const: ATTACK_CASTLE}
+                token: {type: string, example: c4ca4238-a0b9-4d7a-85d9-76295ea9121f}
                 data:
                   type: object
-                  required:
-                    - castle_id
-                    - item
-                    - expected_revision
+                  required: [castle_id, item, expected_revision]
                   properties:
-                    castle_id:
-                      type: integer
-                      minimum: 1
-                      maximum: 3
-                      example: 2
+                    castle_id: {type: integer, minimum: 1, maximum: 3, example: 2}
                     item:
                       type: string
-                      enum: ["ballista", "catapult", "cannon"]
-                      example: "catapult"
+                      enum: [ballista, catapult, cannon]
+                      example: catapult
                     expected_revision:
                       type: integer
                       minimum: 1
@@ -179,33 +267,113 @@ paths:
                       description: Revision của thành đang hiển thị trên radar.
       responses:
         '200':
-          description: Phá lớp tường ngoài. Data trả `castle`, `destroyed_layer`, `item` và `stock_remaining` của đội thực hiện.
+          description: Đã phá lớp tường ngoài
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, msg, data]
+                properties:
+                  status: {type: integer, const: 200}
+                  msg: {type: string}
+                  data:
+                    type: object
+                    required: [castle, item, stock_remaining, destroyed_layer]
+                    properties:
+                      castle:
+                        $ref: ./openapi.yaml#/components/schemas/CastleInfo
+                      item:
+                        type: string
+                        enum: [ballista, catapult, cannon]
+                      stock_remaining: {type: integer, minimum: 0}
+                      destroyed_layer:
+                        $ref: ./openapi.yaml#/components/schemas/CastleDefenseLayer
+              examples:
+                WALL_DESTROYED:
+                  value:
+                    status: 200
+                    msg: Team Alpha broke the outer wall of Team Beta's Castle 1.
+                    data:
+                      castle:
+                        castle_id: 1
+                        owner_team_id: 2
+                        owner_name: Beta
+                        def_total: 0
+                        def_layer_count: 0
+                        def_layers: []
+                        question_open: true
+                        revision: 45
+                      item: ballista
+                      stock_remaining: 0
+                      destroyed_layer: {item: wood_wall, def: 1000}
         '400':
-          description: Yêu cầu sai hoặc trận chưa chạy hay đã hết hạn.
-        '401':
-          description: Phiên xác thực không hợp lệ.
+          description: Dữ liệu không hợp lệ hoặc trận chưa chạy hay đã hết hạn. INVALID_FIELD có thể kèm data.field.
+          content:
+            application/json:
+              schema:
+                $ref: ./openapi.yaml#/components/schemas/ErrorResponse
+              examples:
+                INVALID_FIELD:
+                  value:
+                    status: 400
+                    msg: Invalid castle attack request.
+                    error: INVALID_FIELD
+                    data: {field: item}
+                MATCH_NOT_RUNNING:
+                  value: {status: 400, msg: The match is not running., error: MATCH_NOT_RUNNING}
+                MATCH_ENDED:
+                  value: {status: 400, msg: The match has ended., error: MATCH_ENDED}
+                ROUTER_MATCH_REQUIRED:
+                  value: {status: 400, msg: The match has not started or has already ended, error: MATCH_NOT_RUNNING}
+                ROUTER_INVALID_DATA:
+                  value: {status: 400, msg: The 'data' field must be an object, error: INVALID_DATA}
+        '401': *castle_auth_required
         '403':
           description: Người chơi không thuộc đội đang tham gia trận. Đội gửi lệnh đang sở hữu thành (OWN_CASTLE).
+            Handler có thể trả NOT_TEAM_MEMBER hoặc PLAYER_NOT_IN_GAME.
+          content:
+            application/json:
+              schema:
+                $ref: ./openapi.yaml#/components/schemas/ErrorResponse
+              examples:
+                NOT_TEAM_MEMBER:
+                  value: {status: 403, msg: You are not on a participating team., error: NOT_TEAM_MEMBER}
+                OWN_CASTLE:
+                  value: {status: 403, msg: You cannot attack your own castle., error: OWN_CASTLE}
         '409':
-          description: Revision của thành đã cũ (STALE_CASTLE). Thành đã hết tường (NO_DEFENSE). Kho đội đã hết loại vũ khí được chọn (OUT_OF_STOCK). Vũ khí yếu hơn lớp tường ngoài (INSUFFICIENT_ATK). Data có thể kèm castle_id, item, attack và outer_layer_def.
+          description: Revision của thành đã cũ (STALE_CASTLE). Thành đã hết tường (NO_DEFENSE). Kho đội đã hết
+            loại vũ khí được chọn (OUT_OF_STOCK). Vũ khí yếu hơn lớp tường ngoài (INSUFFICIENT_ATK). Data có
+            thể kèm castle_id, item, attack và outer_layer_def.
           content:
             application/json:
               examples:
                 NO_DEFENSE:
-                  value: {"status": 409, "msg": "This castle has no defensive walls.", "error": "NO_DEFENSE"}
+                  value: {status: 409, msg: This castle has no defensive walls., error: NO_DEFENSE}
                 INSUFFICIENT_ATK:
-                  value: {"status": 409, "msg": "Your weapon is too weak to destroy the outer wall.", "data": {"castle_id": 1, "item": "ballista", "attack": 1000, "outer_layer_def": 3000}, "error": "INSUFFICIENT_ATK"}
+                  value:
+                    status: 409
+                    msg: Your weapon is too weak to destroy the outer wall.
+                    data: {castle_id: 1, item: ballista, attack: 1000, outer_layer_def: 3000}
+                    error: INSUFFICIENT_ATK
+                STALE_CASTLE:
+                  value: {status: 409, msg: The castle changed. Refresh its defenses and try again., error: STALE_CASTLE}
+                OUT_OF_STOCK:
+                  value: {status: 409, msg: Your team has no weapons of that type in stock., error: OUT_OF_STOCK}
+              schema:
+                $ref: ./openapi.yaml#/components/schemas/ErrorResponse
         '500':
           description: Lỗi nội bộ (INTERNAL_ERROR nếu do handler TV4 trả).
+          content:
+            application/json:
+              schema:
+                $ref: ./openapi.yaml#/components/schemas/ErrorResponse
 
   /cmd/GET_QUESTION/castle:
     post:
-      tags:
-        - TV4 - Combat & Castle
+      tags: [TV4 - Combat & Castle]
       summary: Lấy câu hỏi để chiếm lâu đài trung lập/thành trống (GET_QUESTION)
-      description: |
-        Khi lâu đài không có ai chiếm hoặc giáp thủ đã bị phá hủy hoàn toàn về 0, người chơi giải câu đố để cắm cờ chiếm thành.
-        Gửi GET_QUESTION với data.scope là castle.
+      description: Gửi GET_QUESTION với data.scope là castle. Chỉ lấy được câu hỏi khi thành không thuộc đội
+        mình và không còn tường. Dùng question_id trong phản hồi để nộp đáp án.
       operationId: getCastleQuestion
       requestBody:
         required: true
@@ -213,56 +381,119 @@ paths:
           application/json:
             schema:
               type: object
-              required:
-                - cmd
-                - token
-                - data
+              required: [cmd, token, data]
               properties:
-                cmd:
-                  type: string
-                  example: "GET_QUESTION"
-                token:
-                  type: string
-                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+                cmd: {type: string, example: GET_QUESTION, const: GET_QUESTION}
+                token: {type: string, example: c4ca4238-a0b9-4d7a-85d9-76295ea9121f}
                 data:
                   type: object
-                  required:
-                    - scope
-                    - castle_id
+                  required: [scope, castle_id]
                   properties:
                     scope:
                       type: string
                       enum: [castle]
-                    castle_id:
-                      type: integer
-                      minimum: 1
-                      maximum: 3
-                      example: 1
+                    castle_id: {type: integer, minimum: 1, maximum: 3, example: 1}
       responses:
         '200':
-          description: Trả về câu hỏi chiếm thành
+          description: Câu hỏi của lượt chiếm thành hiện tại
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, msg, data]
+                properties:
+                  status: {type: integer, const: 200}
+                  msg: {type: string}
+                  data:
+                    type: object
+                    required: [scope, castle_id, question_id, prompt, choices]
+                    properties:
+                      scope: {type: string, const: castle}
+                      castle_id: {type: integer, minimum: 1, maximum: 3}
+                      question_id:
+                        type: string
+                        pattern: ^castle:[1-3]:[1-9][0-9]{0,15}$
+                        example: castle:1:45
+                        description: ID do GET_QUESTION trả về, dạng castle:<castle_id>:<revision>. Revision
+                          tối đa là 9007199254740991.
+                      prompt: {type: string}
+                      choices:
+                        type: array
+                        items: {type: string}
+                        minItems: 4
+                        maxItems: 4
+              examples:
+                CASTLE_QUESTION:
+                  value:
+                    status: 200
+                    msg: Castle question ready.
+                    data:
+                      scope: castle
+                      castle_id: 1
+                      question_id: castle:1:45
+                      prompt: What is 17 + 25?
+                      choices: ['32', '41', '42', '43']
         '400':
-          description: Yêu cầu sai hoặc trận chưa chạy hay đã hết hạn.
-        '401':
-          description: Phiên xác thực không hợp lệ.
+          description: Dữ liệu không hợp lệ hoặc trận chưa chạy hay đã hết hạn. INVALID_FIELD có thể kèm data.field.
+          content:
+            application/json:
+              schema:
+                $ref: ./openapi.yaml#/components/schemas/ErrorResponse
+              examples:
+                INVALID_FIELD:
+                  value:
+                    status: 400
+                    msg: Invalid castle question request.
+                    error: INVALID_FIELD
+                    data: {field: castle_id}
+                MATCH_NOT_RUNNING:
+                  value: {status: 400, msg: The match is not running., error: MATCH_NOT_RUNNING}
+                MATCH_ENDED:
+                  value: {status: 400, msg: The match has ended., error: MATCH_ENDED}
+                ROUTER_MATCH_REQUIRED:
+                  value: {status: 400, msg: The match has not started or has already ended, error: MATCH_NOT_RUNNING}
+                ROUTER_INVALID_DATA:
+                  value: {status: 400, msg: The 'data' field must be an object, error: INVALID_DATA}
+                MISSING_SCOPE:
+                  value: {status: 400, msg: Field scope is required., error: MISSING_SCOPE}
+                INVALID_SCOPE:
+                  value: {status: 400, msg: Scope must be mine or castle., error: INVALID_SCOPE}
+        '401': *castle_auth_required
         '403':
           description: Người chơi không thuộc đội đang tham gia trận. Đội gửi lệnh đang sở hữu thành (OWN_CASTLE).
+            Handler có thể trả NOT_TEAM_MEMBER hoặc PLAYER_NOT_IN_GAME.
+          content:
+            application/json:
+              schema:
+                $ref: ./openapi.yaml#/components/schemas/ErrorResponse
+              examples:
+                NOT_TEAM_MEMBER:
+                  value: {status: 403, msg: You are not on a participating team., error: NOT_TEAM_MEMBER}
+                OWN_CASTLE:
+                  value: {status: 403, msg: You cannot answer your own castle's question., error: OWN_CASTLE}
         '409':
           description: Thành vẫn còn tường (CASTLE_DEFENDED).
           content:
             application/json:
               examples:
                 CASTLE_DEFENDED:
-                  value: {"status": 409, "msg": "Destroy the remaining walls to open the question.", "error": "CASTLE_DEFENDED"}
+                  value: {status: 409, msg: Destroy the remaining walls to open the question., error: CASTLE_DEFENDED}
+              schema:
+                $ref: ./openapi.yaml#/components/schemas/ErrorResponse
         '500':
-          description: Lỗi nội bộ (INTERNAL_ERROR nếu do handler TV4 trả). Dữ liệu câu hỏi lâu đài chưa sẵn sàng (CASTLE_UNAVAILABLE).
+          description: Lỗi nội bộ (INTERNAL_ERROR nếu do handler TV4 trả). Dữ liệu câu hỏi lâu đài chưa sẵn sàng
+            (CASTLE_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: ./openapi.yaml#/components/schemas/ErrorResponse
 
   /cmd/SUBMIT_ANSWER/castle:
     post:
-      tags:
-        - TV4 - Combat & Castle
+      tags: [TV4 - Combat & Castle]
       summary: Nộp đáp án chiếm lâu đài (SUBMIT_ANSWER)
-      description: Gửi SUBMIT_ANSWER với data.scope là castle.
+      description: Gửi SUBMIT_ANSWER với data.scope là castle, question_id từ GET_QUESTION và chỉ số đáp án từ
+        0 đến 3. Trả lời đúng sẽ đổi chủ thành và phát CASTLE_OCCUPIED cho lobby.
       operationId: submitCastleAnswer
       requestBody:
         required: true
@@ -270,57 +501,131 @@ paths:
           application/json:
             schema:
               type: object
-              required:
-                - cmd
-                - token
-                - data
+              required: [cmd, token, data]
               properties:
-                cmd:
-                  type: string
-                  example: "SUBMIT_ANSWER"
-                token:
-                  type: string
-                  example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+                cmd: {type: string, example: SUBMIT_ANSWER, const: SUBMIT_ANSWER}
+                token: {type: string, example: c4ca4238-a0b9-4d7a-85d9-76295ea9121f}
                 data:
                   type: object
-                  required:
-                    - scope
-                    - castle_id
-                    - question_id
-                    - answer
+                  required: [scope, castle_id, question_id, answer]
                   properties:
                     scope:
                       type: string
                       enum: [castle]
-                    castle_id:
-                      type: integer
-                      example: 1
+                    castle_id: {type: integer, minimum: 1, maximum: 3, example: 1}
                     question_id:
                       type: string
-                      example: "castle:1:45"
-                    answer:
-                      type: integer
-                      minimum: 0
-                      maximum: 3
-                      example: 2
+                      pattern: ^castle:[1-3]:[1-9][0-9]{0,15}$
+                      example: castle:1:45
+                      description: ID do GET_QUESTION trả về, dạng castle:<castle_id>:<revision>. Revision tối
+                        đa là 9007199254740991.
+                    answer: {type: integer, minimum: 0, maximum: 3, example: 2}
       responses:
         '200':
-          description: Kết quả chấm đáp án. Nếu trả lời sai, correct và captured đều là false.
+          description: Kết quả chấm đáp án. Yêu cầu hợp lệ trả 200 cho cả đáp án đúng và sai.
           content:
             application/json:
-              example: {"status": 200, "msg": "Incorrect answer. Try again.", "data": {"correct": false, "captured": false}}
+              schema:
+                type: object
+                required: [status, msg, data]
+                properties:
+                  status: {type: integer, const: 200}
+                  msg: {type: string}
+                  data:
+                    oneOf:
+                      - type: object
+                        required: [correct, captured]
+                        properties:
+                          correct: {type: boolean, const: false}
+                          captured: {type: boolean, const: false}
+                      - type: object
+                        required: [correct, captured, castle]
+                        properties:
+                          correct: {type: boolean, const: true}
+                          captured: {type: boolean, const: true}
+                          castle:
+                            $ref: ./openapi.yaml#/components/schemas/CastleInfo
+              examples:
+                INCORRECT:
+                  value:
+                    status: 200
+                    msg: Incorrect answer. Try again.
+                    data: {correct: false, captured: false}
+                CAPTURED:
+                  value:
+                    status: 200
+                    msg: Team Alpha captured Castle 1 from Team Beta.
+                    data:
+                      correct: true
+                      captured: true
+                      castle:
+                        castle_id: 1
+                        owner_team_id: 1
+                        owner_name: Alpha
+                        def_total: 0
+                        def_layer_count: 0
+                        def_layers: []
+                        question_open: true
+                        revision: 46
         '400':
-          description: Yêu cầu sai hoặc trận chưa chạy hay đã hết hạn.
-        '401':
-          description: Phiên xác thực không hợp lệ.
+          description: Dữ liệu không hợp lệ hoặc trận chưa chạy hay đã hết hạn. INVALID_FIELD có thể kèm data.field.
+          content:
+            application/json:
+              schema:
+                $ref: ./openapi.yaml#/components/schemas/ErrorResponse
+              examples:
+                INVALID_FIELD:
+                  value:
+                    status: 400
+                    msg: Invalid castle answer request.
+                    error: INVALID_FIELD
+                    data: {field: question_id}
+                MATCH_NOT_RUNNING:
+                  value: {status: 400, msg: The match is not running., error: MATCH_NOT_RUNNING}
+                MATCH_ENDED:
+                  value: {status: 400, msg: The match has ended., error: MATCH_ENDED}
+                ROUTER_MATCH_REQUIRED:
+                  value: {status: 400, msg: The match has not started or has already ended, error: MATCH_NOT_RUNNING}
+                ROUTER_INVALID_DATA:
+                  value: {status: 400, msg: The 'data' field must be an object, error: INVALID_DATA}
+                MISSING_SCOPE:
+                  value: {status: 400, msg: Field scope is required., error: MISSING_SCOPE}
+                INVALID_SCOPE:
+                  value: {status: 400, msg: Scope must be mine or castle., error: INVALID_SCOPE}
+        '401': *castle_auth_required
         '403':
           description: Người chơi không thuộc đội đang tham gia trận. Đội gửi lệnh đang sở hữu thành (OWN_CASTLE).
+            Handler có thể trả NOT_TEAM_MEMBER hoặc PLAYER_NOT_IN_GAME.
+          content:
+            application/json:
+              schema:
+                $ref: ./openapi.yaml#/components/schemas/ErrorResponse
+              examples:
+                NOT_TEAM_MEMBER:
+                  value: {status: 403, msg: You are not on a participating team., error: NOT_TEAM_MEMBER}
+                OWN_CASTLE:
+                  value: {status: 403, msg: You cannot answer your own castle's question., error: OWN_CASTLE}
         '409':
-          description: ID câu hỏi không khớp lượt đang mở (STALE_QUESTION). Đội khác đã chiếm thành trong đúng lượt này (CASTLE_ALREADY_CAPTURED). Thành vẫn còn tường (CASTLE_DEFENDED).
+          description: ID câu hỏi không khớp lượt đang mở (STALE_QUESTION). Đội khác đã chiếm thành trong đúng
+            lượt này (CASTLE_ALREADY_CAPTURED). Thành vẫn còn tường (CASTLE_DEFENDED).
           content:
             application/json:
               examples:
                 CASTLE_ALREADY_CAPTURED:
-                  value: {"status": 409, "msg": "Another team already captured the castle this round. Open the new question.", "error": "CASTLE_ALREADY_CAPTURED"}
+                  value:
+                    status: 409
+                    msg: Another team already captured the castle this round. Open the new question.
+                    error: CASTLE_ALREADY_CAPTURED
+                STALE_QUESTION:
+                  value: {status: 409, msg: The castle question changed. Open the current question., error: STALE_QUESTION}
+                CASTLE_DEFENDED:
+                  value: {status: 409, msg: Destroy the remaining walls to open the question., error: CASTLE_DEFENDED}
+              schema:
+                $ref: ./openapi.yaml#/components/schemas/ErrorResponse
         '500':
-          description: Lỗi nội bộ (INTERNAL_ERROR nếu do handler TV4 trả). Dữ liệu câu hỏi lâu đài chưa sẵn sàng (CASTLE_UNAVAILABLE).
+          description: Lỗi nội bộ (INTERNAL_ERROR nếu do handler TV4 trả). Dữ liệu câu hỏi lâu đài chưa sẵn sàng
+            (CASTLE_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: ./openapi.yaml#/components/schemas/ErrorResponse
