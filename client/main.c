@@ -22,8 +22,10 @@ static void print_help(void) {
     printf("  %sregister <user> <pass>%s   : Create a new account\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %slogin <user> <pass>%s      : Log in\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %slogout%s                   : Log out of the current session\n", ANSI_YELLOW, ANSI_RESET);
-    printf("  %slobby_list%s               : List lobbies\n", ANSI_YELLOW, ANSI_RESET);
-    printf("  %slobby_create <name> [team]%s: Create a lobby and team\n", ANSI_YELLOW, ANSI_RESET);
+    printf("  %slobby_list [offset]%s      : List lobbies (4 per page; default offset 0)\n", ANSI_YELLOW, ANSI_RESET);
+    printf("  %slobby_next%s               : Show the next lobby page\n", ANSI_YELLOW, ANSI_RESET);
+    printf("  %slobby_prev%s               : Show the previous lobby page\n", ANSI_YELLOW, ANSI_RESET);
+    printf("  %slobby_create <name> <first_team_name>%s: Create a lobby and team\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %slobby_join <lobby_id>%s    : Join a lobby\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %slobby_leave%s              : Leave the lobby\n", ANSI_YELLOW, ANSI_RESET);
     printf("  %steam_create <name>%s       : Create a team and become its Leader\n", ANSI_YELLOW, ANSI_RESET);
@@ -46,8 +48,104 @@ static void print_help(void) {
     printf("  %squit / exit%s              : Exit the game\n\n", ANSI_YELLOW, ANSI_RESET);
 }
 
+static pthread_mutex_t g_tui_lobby_page_mutex = PTHREAD_MUTEX_INITIALIZER;
+static int g_tui_lobby_page_offset;
+static int g_tui_lobby_next_offset;
+static int g_tui_lobby_has_more;
+
+static int json_int_value(const cJSON *object, const char *name, int fallback) {
+    const cJSON *value = cJSON_GetObjectItem(object, name);
+    return cJSON_IsNumber(value) ? value->valueint : fallback;
+}
+
+static const char *json_string_value(const cJSON *object, const char *name) {
+    const cJSON *value = cJSON_GetObjectItem(object, name);
+    return cJSON_IsString(value) && value->valuestring ? value->valuestring : "";
+}
+
+static int tui_lobby_page_offset(int next, int *offset) {
+    int available;
+    pthread_mutex_lock(&g_tui_lobby_page_mutex);
+    if (next) {
+        available = g_tui_lobby_has_more;
+        *offset = g_tui_lobby_next_offset;
+    } else {
+        available = g_tui_lobby_page_offset > 0;
+        *offset = g_tui_lobby_page_offset - LOBBY_LIST_PAGE_SIZE;
+        if (*offset < 0) *offset = 0;
+    }
+    pthread_mutex_unlock(&g_tui_lobby_page_mutex);
+    return available;
+}
+
+static void tui_on_message(cJSON *message) {
+    const cJSON *event = cJSON_GetObjectItem(message, "event");
+    if (cJSON_IsString(event) && event->valuestring) {
+        const cJSON *payload = cJSON_GetObjectItem(message, "payload");
+        char *payload_text = payload ? cJSON_PrintUnformatted(payload) : NULL;
+        char event_text[768];
+        snprintf(event_text, sizeof(event_text), "%s[EVENT: %s]%s %s",
+                 ANSI_BOLD ANSI_MAGENTA, event->valuestring, ANSI_RESET,
+                 payload_text ? payload_text : "");
+        tui_print_log(event_text);
+        free(payload_text);
+        return;
+    }
+
+    const cJSON *status_item = cJSON_GetObjectItem(message, "status");
+    if (!cJSON_IsNumber(status_item)) return;
+
+    int status = status_item->valueint;
+    const char *msg = json_string_value(message, "msg");
+    const char *color = status >= 200 && status < 300 ? ANSI_BOLD ANSI_GREEN :
+                        status >= 400 && status < 500 ? ANSI_BOLD ANSI_YELLOW :
+                                                       ANSI_BOLD ANSI_RED;
+    const char *label = status >= 200 && status < 300 ? "SUCCESS" :
+                        status >= 400 && status < 500 ? "CLIENT ERROR" : "SERVER ERROR";
+    printf("\n%s[%s %d]%s %s\n", color, label, status, ANSI_RESET, msg);
+
+    const cJSON *data = cJSON_GetObjectItem(message, "data");
+    const cJSON *lobbies = cJSON_GetObjectItem(data, "lobbies");
+    if (status == STATUS_OK && cJSON_IsArray(lobbies)) {
+        int offset = json_int_value(data, "offset", 0);
+        int total = json_int_value(data, "total", cJSON_GetArraySize(lobbies));
+        int next_offset = json_int_value(data, "next_offset",
+                                         offset + cJSON_GetArraySize(lobbies));
+        int has_more = cJSON_IsTrue(cJSON_GetObjectItem(data, "has_more"));
+        int count = cJSON_GetArraySize(lobbies);
+
+        pthread_mutex_lock(&g_tui_lobby_page_mutex);
+        g_tui_lobby_page_offset = offset;
+        g_tui_lobby_next_offset = next_offset;
+        g_tui_lobby_has_more = has_more;
+        pthread_mutex_unlock(&g_tui_lobby_page_mutex);
+
+        if (count > 0) {
+            printf("  ID   %-24s %-16s Teams Players Status\n", "Lobby", "Owner");
+            for (int i = 0; i < count; ++i) {
+                const cJSON *lobby = cJSON_GetArrayItem(lobbies, i);
+                printf("  %-4d %-24.24s %-16.16s %-5d %-7d %s\n",
+                       json_int_value(lobby, "lobby_id", 0),
+                       json_string_value(lobby, "lobby_name"),
+                       json_string_value(lobby, "owner"),
+                       json_int_value(lobby, "team_count", 0),
+                       json_int_value(lobby, "player_count", 0),
+                       json_string_value(lobby, "status"));
+            }
+            printf("  Lobbies %d-%d of %d\n", offset + 1, offset + count, total);
+        } else {
+            printf("  No lobbies to display (total: %d).\n", total);
+        }
+        printf("  Use lobby_next/lobby_prev to change pages.\n");
+    }
+
+    printf(ANSI_GREEN "[CLI] > " ANSI_RESET);
+    fflush(stdout);
+}
+
 static void run_terminal(void) {
     tui_print_header();
+    client_set_message_handler(tui_on_message);
 
     // -----------------------------------------------------------------------
     // 2. Khoi tao Receiver Thread nhan thong bao ngam tu Server
@@ -117,15 +215,40 @@ static void run_terminal(void) {
             cJSON_AddStringToObject(json, "cmd", CMD_LOGOUT);
         } else if (strcmp(cmd, "lobby_list") == 0) {
             cJSON_AddStringToObject(json, "cmd", CMD_LIST_LOBBIES);
+            long offset = 0;
+            if (tokens >= 2) {
+                char *end = NULL;
+                offset = strtol(arg1, &end, 10);
+                if (!end || *end != '\0' || offset < 0 || offset > 2147483647L) {
+                    printf(ANSI_YELLOW "offset must be a non-negative integer\n" ANSI_RESET);
+                    cJSON_Delete(json);
+                    continue;
+                }
+            }
+            cJSON_AddNumberToObject(data, "offset", (int)offset);
+            cJSON_AddNumberToObject(data, "limit", LOBBY_LIST_PAGE_SIZE);
+        } else if (strcmp(cmd, "lobby_next") == 0 || strcmp(cmd, "lobby_prev") == 0) {
+            int offset = 0;
+            int next = strcmp(cmd, "lobby_next") == 0;
+            if (!tui_lobby_page_offset(next, &offset)) {
+                printf(ANSI_YELLOW "%s\n" ANSI_RESET,
+                       next ? "There is no next lobby page." :
+                              "You are already on the first lobby page.");
+                cJSON_Delete(json);
+                continue;
+            }
+            cJSON_AddStringToObject(json, "cmd", CMD_LIST_LOBBIES);
+            cJSON_AddNumberToObject(data, "offset", offset);
+            cJSON_AddNumberToObject(data, "limit", LOBBY_LIST_PAGE_SIZE);
         } else if (strcmp(cmd, "lobby_create") == 0) {
-            if (tokens < 2) {
-                printf(ANSI_YELLOW "Usage: lobby_create <lobby_name> [team_name]\n" ANSI_RESET);
+            if (tokens < 3) {
+                printf(ANSI_YELLOW "Usage: lobby_create <lobby_name> <first_team_name>\n" ANSI_RESET);
                 cJSON_Delete(json);
                 continue;
             }
             cJSON_AddStringToObject(json, "cmd", CMD_CREATE_LOBBY);
             cJSON_AddStringToObject(data, "lobby_name", arg1);
-            if (tokens >= 3) cJSON_AddStringToObject(data, "team_name", arg2);
+            cJSON_AddStringToObject(data, "team_name", arg2);
         } else if (strcmp(cmd, "lobby_join") == 0) {
             if (tokens < 2) {
                 printf(ANSI_YELLOW "Usage: lobby_join <lobby_id>\n" ANSI_RESET);

@@ -12,6 +12,8 @@
 // ---------------------------------------------------------------------------
 #define MAX_CLIENTS           64
 #define BUFFER_SIZE           8192
+#define LIST_LOBBIES_DEFAULT_LIMIT 20
+#define LIST_LOBBIES_MAX_LIMIT     20
 #define TOKEN_LEN             37    /* UUID4 string: 36 chars + '\0' */
 #define MAX_TEAMS             8
 #define MAX_MEMBERS_PER_TEAM  3
@@ -58,6 +60,10 @@
 #define ERR_INVALID_CREDENTIALS         "INVALID_CREDENTIALS"
 #define ERR_ALREADY_LOGGED_IN           "ALREADY_LOGGED_IN"
 #define ERR_INVALID_SESSION             "INVALID_SESSION"
+/* Machine-readable codes on non-200 economy replies. Field name is "error". */
+#define ERR_INVALID_LOBBY_NAME      "INVALID_LOBBY_NAME"
+#define ERR_MISSING_TEAM_NAME       "MISSING_TEAM_NAME"
+#define ERR_INVALID_TEAM_NAME       "INVALID_TEAM_NAME"
 #define ERR_NOT_IN_LOBBY            "NOT_IN_LOBBY"
 #define ERR_LOBBY_NOT_FOUND         "LOBBY_NOT_FOUND"
 #define ERR_NOT_LOBBY_OWNER         "NOT_LOBBY_OWNER"

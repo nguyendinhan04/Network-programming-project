@@ -10,12 +10,15 @@
 #include "view.h"
 #include "widgets.h"
 
+#define LOBBY_LIST_PAGE_SIZE 4
+
 void ui_run(void);
 
 void ui_send_login(const char *username, const char *password);
 void ui_send_register(const char *username, const char *password);
 void ui_send_logout(void);
 void ui_list_lobbies(void);
+void ui_list_lobbies_page(int offset);
 void ui_create_lobby(const char *lobby_name, const char *team_name);
 void ui_join_lobby(int lobby_id);
 void ui_leave_lobby(void);

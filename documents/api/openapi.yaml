@@ -32,7 +32,9 @@ tags:
   - name: TV1 - Authentication
     description: Phân hệ Xác thực & Quản lý Phiên (Auth - TV1)
   - name: TV2 - Lobby & Team
-    description: Phân hệ Quản lý Sảnh & Đội Chơi (Lobby & Group - TV2)
+    description: |
+      Phân hệ quản lý Lobby và Team (TV2). CREATE_LOBBY yêu cầu cả lobby_name và
+      team_name cho team đầu tiên. Chi tiết request/response nằm trong lobby_team.yaml.
   - name: TV3 - Economy & Resources
     description: Phân hệ Khai thác Tài nguyên & Vật phẩm (Economy - TV3)
   - name: TV4 - Combat & Castle
@@ -143,15 +145,20 @@ components:
       properties:
         status:
           type: integer
-          description: Mã trạng thái kiểu HTTP (200, 400, 401, 403, 404, 409, 500)
+          description: Mã trạng thái kiểu HTTP; castle API còn dùng 460-466 và 560.
           example: 200
         msg:
           type: string
           description: Thông báo chi tiết
           example: "Success"
+        error:
+          type: string
+          description: Mã lỗi ổn định nếu handler hỗ trợ; TV2 CREATE_LOBBY dùng INVALID_LOBBY_NAME, MISSING_TEAM_NAME hoặc INVALID_TEAM_NAME.
+          example: "MISSING_TEAM_NAME"
         data:
-          type: object
-          nullable: true
+          type:
+            - object
+            - "null"
           description: Dữ liệu nghiệp vụ trả về
 
     TeamResources:
