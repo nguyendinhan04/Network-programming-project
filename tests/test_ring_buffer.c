@@ -27,7 +27,7 @@ void test_single_message() {
 }
 
 void test_packet_sticking() {
-    printf("[TEST 2] Packet Sticking (Dinh goi) ... ");
+    printf("[TEST 2] Packet Sticking ... ");
     RingBuffer rb;
     ring_buffer_init(&rb);
 
@@ -55,7 +55,7 @@ void test_packet_sticking() {
 }
 
 void test_fragmentation() {
-    printf("[TEST 3] Fragmentation (Phan manh) ... ");
+    printf("[TEST 3] Fragmentation ... ");
     RingBuffer rb;
     ring_buffer_init(&rb);
 
@@ -83,7 +83,7 @@ void test_fragmentation() {
 }
 
 void test_wrap_around() {
-    printf("[TEST 4] Circular Wrap-around (Quay vong bo dem) ... ");
+    printf("[TEST 4] Circular Wrap-around ... ");
     RingBuffer rb;
     ring_buffer_init(&rb);
 

@@ -110,6 +110,14 @@ paths:
   # Server Push Events
   /events/RESOURCE_TICK:
     $ref: './events.yaml#/paths/~1events~1RESOURCE_TICK'
+  /events/GAME_STARTED:
+    $ref: './events.yaml#/paths/~1events~1GAME_STARTED'
+  /events/MINE_UPDATE:
+    $ref: './events.yaml#/paths/~1events~1MINE_UPDATE'
+  /events/TEAM_STOCK:
+    $ref: './events.yaml#/paths/~1events~1TEAM_STOCK'
+  /events/MATCH_RESULT:
+    $ref: './events.yaml#/paths/~1events~1MATCH_RESULT'
   /events/CASTLE_OCCUPIED:
     $ref: './events.yaml#/paths/~1events~1CASTLE_OCCUPIED'
   /events/LOBBY_UPDATED:
@@ -168,6 +176,40 @@ components:
         gold:
           type: integer
           example: 10
+
+    ErrorResponse:
+      type: object
+      required:
+        - status
+        - error
+        - msg
+      properties:
+        status:
+          type: integer
+          example: 409
+        error:
+          type: string
+          description: Mã lỗi máy đọc được (ví dụ INSUFFICIENT_RESOURCES)
+          example: "INSUFFICIENT_RESOURCES"
+        msg:
+          type: string
+          example: "Not enough resources."
+        data:
+          type: object
+          nullable: true
+          description: Dữ liệu bổ sung của một số lỗi (ví dụ MINE_LOCKED có site_id, unlock_at)
+
+    TeamStock:
+      type: object
+      description: Kho đồ chung của team. Số lượng mỗi vật phẩm đã mua và chưa dùng
+      properties:
+        fence: { type: integer, example: 0 }
+        wood_wall: { type: integer, example: 1 }
+        stone_wall: { type: integer, example: 2 }
+        legend_wall: { type: integer, example: 0 }
+        ballista: { type: integer, example: 1 }
+        catapult: { type: integer, example: 0 }
+        cannon: { type: integer, example: 0 }
 
     CastleInfo:
       type: object

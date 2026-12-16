@@ -342,6 +342,24 @@ Status 200, `msg` là `OK`:
 }
 ```
 
+### Kho đồ của team và event `TEAM_STOCK`
+
+Kho đồ là **của cả team**, không phải của người mua: `Team.stock[ITEM_COUNT]` nằm trong struct `Team` (một bản duy nhất trong `g_game_state`, cùng chỗ với `Team.resources`). `BUY_ITEM` trừ `Team.resources` và cộng `Team.stock[item]`, nên mọi thành viên cùng dùng chung. TV4 gắn tường/bắn thì trừ cùng mảng này. Kho reset về 0 khi `START_GAME`, không lưu DB.
+
+Sau mỗi thay đổi kho, server gửi event `TEAM_STOCK` cho mọi session của team (kể cả người thực hiện) để UI đồng đội cập nhật ngay, không cần `GET_RESOURCES`:
+
+```json
+{
+  "team_id": 1,
+  "actor": "alice",
+  "item": "cannon",
+  "stock": {"fence": 0, "wood_wall": 2, "stone_wall": 0, "legend_wall": 0, "ballista": 0, "catapult": 0, "cannon": 1},
+  "resources": {"wood": 100, "stone": 40, "iron": 0, "gold": 0}
+}
+```
+
+`item` rỗng khi kho đổi do TV4 (gắn tường, bắn). Hàm `economy_broadcast_team_stock(team_id, actor, item)` được gọi sau khi nhả `state_mutex`.
+
 `teams` là mọi đội có `member_count > 0`. `my_stock` và `my_mines` chỉ của đội người hỏi. `my_mines` luôn có 6 phần tử. Bãi `idle` hoặc `locked` không có field `resource`. Bãi không ai giữ thì `miner` là chuỗi rỗng.
 
 403 `NOT_IN_TEAM`, `msg` là `You are not on a team.`, nếu `session->team_id` không tìm thấy đội. 500 `RESPONSE_FAILED`, `msg` là `Could not build the response.`, nếu không cấp được object JSON.
