@@ -3,12 +3,14 @@ paths:
     post:
       tags:
         - TV1 - Authentication
-      summary: Đăng ký tài khoản người chơi mới (REGISTER)
+      summary: Register a new player account (REGISTER)
       description: |
-        Tạo tài khoản mới trong hệ thống.
-        - **Phân quyền:** Không yêu cầu đăng nhập (`require_auth = 0`).
-        - **Lưu ý:** Username phải là duy nhất.
+        Create a new user account in SQLite (`users` table with salted SHA-256 password hash).
+        - **Access control:** No login required (`require_auth = 0`).
+        - **Validation:** `username` must be 3–30 characters and unique; `password` must be non-empty.
+        - **Response format:** TV1 handlers call `send_response(session, status, msg, NULL)`, so error responses return `{"status": <int>, "msg": "<string>"}` with no `error` or `data` field.
       operationId: registerUser
+      x-implementation-status: implemented
       requestBody:
         required: true
         content:
@@ -31,38 +33,157 @@ paths:
                     username:
                       type: string
                       minLength: 3
-                      maxLength: 32
+                      maxLength: 30
                       example: "alice"
                     password:
                       type: string
-                      minLength: 3
-                      maxLength: 64
+                      minLength: 1
                       example: "123456"
       responses:
         '200':
-          description: Đăng ký tài khoản thành công
+          description: Account registered successfully (`data` is omitted when null)
           content:
             application/json:
               schema:
-                $ref: './openapi.yaml#/components/schemas/BaseResponse'
+                type: object
+                required: [status, msg]
+                properties:
+                  status: { const: 200 }
+                  msg: { const: "Account registered successfully" }
               example:
                 status: 200
                 msg: "Account registered successfully"
-                data: null
         '400':
-          description: Thiếu thông tin username/password hoặc không đúng định dạng
+          description: |
+            Bad request during framing, routing, or registration validation:
+
+            | Condition | Source | `msg` |
+            |---|---|---|
+            | Malformed JSON payload | `server/main.c` | `JSON syntax error` |
+            | Missing or non-string `cmd` field | `server/router.c` | `A valid 'cmd' field is required` |
+            | Missing `data` or `data` is not a JSON object | `server/router.c` | `The 'data' field must be an object` |
+            | Missing or non-string `username` or `password` | `auth.c` | `A valid username and password are required` |
+            | `strlen(username) < 3` or `> 30`, or `password` is empty (`""`) | `auth.c` | `Username must be 3 to 30 characters long and password must be nonempty` |
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [status, msg]
+                    properties:
+                      status: { const: 400 }
+                      msg: { const: "JSON syntax error" }
+                  - type: object
+                    required: [status, msg]
+                    properties:
+                      status: { const: 400 }
+                      msg: { const: "A valid 'cmd' field is required" }
+                  - type: object
+                    required: [status, msg]
+                    properties:
+                      status: { const: 400 }
+                      msg: { const: "The 'data' field must be an object" }
+                  - type: object
+                    required: [status, msg]
+                    properties:
+                      status: { const: 400 }
+                      msg: { const: "A valid username and password are required" }
+                  - type: object
+                    required: [status, msg]
+                    properties:
+                      status: { const: 400 }
+                      msg: { const: "Username must be 3 to 30 characters long and password must be nonempty" }
+              examples:
+                invalid_length:
+                  summary: Username length out of range (3-30) or empty password
+                  value:
+                    status: 400
+                    msg: "Username must be 3 to 30 characters long and password must be nonempty"
+                missing_or_invalid_fields:
+                  summary: Missing or non-string username/password
+                  value:
+                    status: 400
+                    msg: "A valid username and password are required"
+                non_object_data:
+                  summary: Missing data or data is not an object
+                  value:
+                    status: 400
+                    msg: "The 'data' field must be an object"
+                missing_cmd:
+                  summary: Missing or non-string cmd
+                  value:
+                    status: 400
+                    msg: "A valid 'cmd' field is required"
+                json_syntax_error:
+                  summary: Invalid JSON syntax
+                  value:
+                    status: 400
+                    msg: "JSON syntax error"
         '409':
-          description: Tên đăng nhập đã tồn tại trong hệ thống
+          description: Username already exists (`db_register_user` returned `1` on `SQLITE_CONSTRAINT`)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, msg]
+                properties:
+                  status: { const: 409 }
+                  msg: { const: "Username already exists" }
+              example:
+                status: 409
+                msg: "Username already exists"
+        '413':
+          description: Transport framing error — 8 KB receive buffer filled without `\r\n`; server sends this response and closes the socket (`server/main.c`)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, msg]
+                properties:
+                  status: { const: 413 }
+                  msg: { const: "Payload Too Large (>8KB)" }
+              example:
+                status: 413
+                msg: "Payload Too Large (>8KB)"
+        '500':
+          description: Database error during registration (`db_register_user` returned `-1`)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, msg]
+                properties:
+                  status: { const: 500 }
+                  msg: { const: "Database error" }
+              example:
+                status: 500
+                msg: "Database error"
+        '503':
+          description: Connection rejected on TCP accept — maximum concurrent clients (`MAX_CLIENTS = 64`) reached; server sends this response and closes the socket (`server/main.c`)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, msg]
+                properties:
+                  status: { const: 503 }
+                  msg: { const: "Server full" }
+              example:
+                status: 503
+                msg: "Server full"
 
   /cmd/LOGIN:
     post:
       tags:
         - TV1 - Authentication
-      summary: Đăng nhập vào hệ thống (LOGIN)
+      summary: Log in to the server (LOGIN)
       description: |
-        Xác thực tài khoản và khởi tạo phiên kết nối. Trả về session token dùng cho các yêu cầu sau.
-        - **Phân quyền:** Không yêu cầu đăng nhập (`require_auth = 0`).
+        Verify user credentials against SQLite and issue a UUID v4 session `token` for subsequent authenticated requests.
+        Rejects duplicate logins if the current socket session is already logged in (`400`), or if credentials are valid (`401` otherwise) and the account is already online on another active session (`409`).
+        - **Access control:** No login required (`require_auth = 0`).
+        - **Response format:** On error, `data` and `error` are omitted (`{"status": <int>, "msg": "<string>"}`).
       operationId: loginUser
+      x-implementation-status: implemented
       requestBody:
         required: true
         content:
@@ -84,17 +205,23 @@ paths:
                   properties:
                     username:
                       type: string
+                      minLength: 1
                       example: "alice"
                     password:
                       type: string
+                      minLength: 1
                       example: "123456"
       responses:
         '200':
-          description: Đăng nhập thành công, trả về token phiên làm việc
+          description: Logged in successfully; returns session token, username, and initial role
           content:
             application/json:
               schema:
                 type: object
+                required:
+                  - status
+                  - msg
+                  - data
                 properties:
                   status:
                     type: integer
@@ -104,6 +231,10 @@ paths:
                     example: "Logged in successfully"
                   data:
                     type: object
+                    required:
+                      - token
+                      - username
+                      - role
                     properties:
                       token:
                         type: string
@@ -112,32 +243,154 @@ paths:
                       username:
                         type: string
                         example: "alice"
-                      lobby_id:
-                        type: integer
-                        nullable: true
-                        example: null
-                      group_id:
-                        type: integer
-                        nullable: true
-                        example: null
                       role:
                         type: string
-                        enum: ["NONE", "LEADER", "MEMBER"]
-                        example: "NONE"
+                        enum: ["MEMBER", "LEADER"]
+                        example: "MEMBER"
+        '400':
+          description: |
+            Bad request during framing, routing, or login state/field validation:
+
+            | Condition | Source | `msg` |
+            |---|---|---|
+            | Malformed JSON payload | `server/main.c` | `JSON syntax error` |
+            | Missing or non-string `cmd` field | `server/router.c` | `A valid 'cmd' field is required` |
+            | Missing `data` or `data` is not a JSON object | `server/router.c` | `The 'data' field must be an object` |
+            | Missing or non-string `username` or `password` | `auth.c` | `Username and password are required` |
+            | Current socket session already logged in (`session->state != STATE_UNAUTHENTICATED`) | `auth.c` | `This session is already logged in` |
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [status, msg]
+                    properties:
+                      status: { const: 400 }
+                      msg: { const: "JSON syntax error" }
+                  - type: object
+                    required: [status, msg]
+                    properties:
+                      status: { const: 400 }
+                      msg: { const: "A valid 'cmd' field is required" }
+                  - type: object
+                    required: [status, msg]
+                    properties:
+                      status: { const: 400 }
+                      msg: { const: "The 'data' field must be an object" }
+                  - type: object
+                    required: [status, msg]
+                    properties:
+                      status: { const: 400 }
+                      msg: { const: "Username and password are required" }
+                  - type: object
+                    required: [status, msg]
+                    properties:
+                      status: { const: 400 }
+                      msg: { const: "This session is already logged in" }
+              examples:
+                session_already_logged_in:
+                  summary: Socket session already authenticated
+                  value:
+                    status: 400
+                    msg: "This session is already logged in"
+                missing_credentials:
+                  summary: Missing or non-string username/password
+                  value:
+                    status: 400
+                    msg: "Username and password are required"
+                non_object_data:
+                  summary: Missing data or data is not an object
+                  value:
+                    status: 400
+                    msg: "The 'data' field must be an object"
+                missing_cmd:
+                  summary: Missing or non-string cmd
+                  value:
+                    status: 400
+                    msg: "A valid 'cmd' field is required"
+                json_syntax_error:
+                  summary: Invalid JSON syntax
+                  value:
+                    status: 400
+                    msg: "JSON syntax error"
         '401':
-          description: Sai tên người dùng hoặc mật khẩu
+          description: Invalid username or password (`db_verify_user` returned `0`)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, msg]
+                properties:
+                  status: { const: 401 }
+                  msg: { const: "Invalid username or password" }
+              example:
+                status: 401
+                msg: "Invalid username or password"
         '409':
-          description: Tài khoản này hiện đang đăng nhập trên một thiết bị khác
+          description: Account is already logged in on another device or window (`session_find_by_username` found an active session)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, msg]
+                properties:
+                  status: { const: 409 }
+                  msg: { const: "This account is already logged in on another device or window" }
+              example:
+                status: 409
+                msg: "This account is already logged in on another device or window"
+        '413':
+          description: Transport framing error — 8 KB receive buffer filled without `\r\n`; server sends this response and closes the socket (`server/main.c`)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, msg]
+                properties:
+                  status: { const: 413 }
+                  msg: { const: "Payload Too Large (>8KB)" }
+              example:
+                status: 413
+                msg: "Payload Too Large (>8KB)"
+        '500':
+          description: Database error during authentication (`db_verify_user` returned `-1`)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, msg]
+                properties:
+                  status: { const: 500 }
+                  msg: { const: "Database error" }
+              example:
+                status: 500
+                msg: "Database error"
+        '503':
+          description: Connection rejected on TCP accept — maximum concurrent clients (`MAX_CLIENTS = 64`) reached; server sends this response and closes the socket (`server/main.c`)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, msg]
+                properties:
+                  status: { const: 503 }
+                  msg: { const: "Server full" }
+              example:
+                status: 503
+                msg: "Server full"
 
   /cmd/LOGOUT:
     post:
       tags:
         - TV1 - Authentication
-      summary: Đăng xuất tài khoản (LOGOUT)
+      summary: Log out of the current session (LOGOUT)
       description: |
-        Hủy phiên đăng nhập của người dùng và thu hồi token.
-        - **Phân quyền:** Bắt buộc đăng nhập (`require_auth = 1`).
+        Clean up any lobby/team membership (`team_handle_disconnect`), revoke the session `token`, and reset the session back to `STATE_UNAUTHENTICATED`.
+        - **Access control:** Login and matching session `token` required (`require_auth = 1`).
+        - **Router requirement:** `data` must be present as a JSON object (`{}`).
+        - **Response format:** `data` and `error` are omitted (`{"status": <int>, "msg": "<string>"}`).
       operationId: logoutUser
+      x-implementation-status: implemented
       requestBody:
         required: true
         content:
@@ -147,6 +400,7 @@ paths:
               required:
                 - cmd
                 - token
+                - data
               properties:
                 cmd:
                   type: string
@@ -155,16 +409,135 @@ paths:
                   type: string
                   format: uuid
                   example: "c4ca4238-a0b9-4d7a-85d9-76295ea9121f"
+                data:
+                  type: object
+                  additionalProperties: false
+                  example: {}
       responses:
         '200':
-          description: Đăng xuất thành công
+          description: Logged out successfully (`data` is omitted when null)
           content:
             application/json:
               schema:
-                $ref: './openapi.yaml#/components/schemas/BaseResponse'
+                type: object
+                required: [status, msg]
+                properties:
+                  status: { const: 200 }
+                  msg: { const: "Logged out successfully" }
               example:
                 status: 200
                 msg: "Logged out successfully"
-                data: null
+        '400':
+          description: |
+            Bad request during framing or routing:
+
+            | Condition | Source | `msg` |
+            |---|---|---|
+            | Malformed JSON payload | `server/main.c` | `JSON syntax error` |
+            | Missing or non-string `cmd` field | `server/router.c` | `A valid 'cmd' field is required` |
+            | Missing `data` or `data` is not a JSON object | `server/router.c` | `The 'data' field must be an object` |
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [status, msg]
+                    properties:
+                      status: { const: 400 }
+                      msg: { const: "JSON syntax error" }
+                  - type: object
+                    required: [status, msg]
+                    properties:
+                      status: { const: 400 }
+                      msg: { const: "A valid 'cmd' field is required" }
+                  - type: object
+                    required: [status, msg]
+                    properties:
+                      status: { const: 400 }
+                      msg: { const: "The 'data' field must be an object" }
+              examples:
+                non_object_data:
+                  summary: Missing data or data is not an object
+                  value:
+                    status: 400
+                    msg: "The 'data' field must be an object"
+                missing_cmd:
+                  summary: Missing or non-string cmd
+                  value:
+                    status: 400
+                    msg: "A valid 'cmd' field is required"
+                json_syntax_error:
+                  summary: Invalid JSON syntax
+                  value:
+                    status: 400
+                    msg: "JSON syntax error"
         '401':
-          description: Token không hợp lệ hoặc phiên làm việc đã hết hạn
+          description: |
+            Authentication failure in router or logout handler:
+
+            | Condition | Source | `msg` |
+            |---|---|---|
+            | Socket session is not logged in (`session->state == STATE_UNAUTHENTICATED`) | `server/router.c` | `You must log in before performing this action` |
+            | Missing `token`, non-string `token`, unknown `token`, or `token` belongs to another session | `server/router.c` | `Invalid authentication token` |
+            | Defensive check when session token/state is invalid inside handler | `auth.c` | `Invalid login session` |
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [status, msg]
+                    properties:
+                      status: { const: 401 }
+                      msg: { const: "You must log in before performing this action" }
+                  - type: object
+                    required: [status, msg]
+                    properties:
+                      status: { const: 401 }
+                      msg: { const: "Invalid authentication token" }
+                  - type: object
+                    required: [status, msg]
+                    properties:
+                      status: { const: 401 }
+                      msg: { const: "Invalid login session" }
+              examples:
+                not_logged_in:
+                  summary: Session is unauthenticated
+                  value:
+                    status: 401
+                    msg: "You must log in before performing this action"
+                invalid_token:
+                  summary: Token missing, invalid, or belongs to another session
+                  value:
+                    status: 401
+                    msg: "Invalid authentication token"
+                invalid_login_session:
+                  summary: Defensive handler check when session token is empty or mismatched
+                  value:
+                    status: 401
+                    msg: "Invalid login session"
+        '413':
+          description: Transport framing error — 8 KB receive buffer filled without `\r\n`; server sends this response and closes the socket (`server/main.c`)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, msg]
+                properties:
+                  status: { const: 413 }
+                  msg: { const: "Payload Too Large (>8KB)" }
+              example:
+                status: 413
+                msg: "Payload Too Large (>8KB)"
+        '503':
+          description: Connection rejected on TCP accept — maximum concurrent clients (`MAX_CLIENTS = 64`) reached; server sends this response and closes the socket (`server/main.c`)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, msg]
+                properties:
+                  status: { const: 503 }
+                  msg: { const: "Server full" }
+              example:
+                status: 503
+                msg: "Server full"

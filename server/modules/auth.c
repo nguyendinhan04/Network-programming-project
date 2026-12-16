@@ -38,13 +38,13 @@ void handle_register(ClientSession *session, cJSON *data) {
 
     int rc = db_register_user(username, password);
     if (rc == 0) {
-        log_event(LOG_INFO, session->client_ip, username, "Dang ky tai khoan moi thanh cong");
+        log_event(LOG_INFO, session->client_ip, username, "New account registered successfully");
         send_response(session, STATUS_OK, "Account registered successfully", NULL);
     } else if (rc == 1) {
-        log_event(LOG_WARNING, session->client_ip, username, "Dang ky that bai: Ten dang nhap da ton tai");
+        log_event(LOG_WARNING, session->client_ip, username, "Registration failed: username already exists");
         send_response(session, STATUS_CONFLICT, "Username already exists", NULL);
     } else {
-        log_event(LOG_ERROR, session->client_ip, username, "Loi he thong database khi dang ky");
+        log_event(LOG_ERROR, session->client_ip, username, "Database system error during registration");
         send_response(session, STATUS_ERROR, "Database error", NULL);
     }
 }
@@ -77,12 +77,12 @@ void handle_login(ClientSession *session, cJSON *data) {
     // Xác thực tài khoản với Database trước khi kiểm tra session trùng lặp
     int ok = db_verify_user(username, password);
     if (ok == 0) {
-        log_event(LOG_WARNING, session->client_ip, username, "Dang nhap that bai: Sai ten dang nhap hoac mat khau");
+        log_event(LOG_WARNING, session->client_ip, username, "Login failed: invalid username or password");
         send_response(session, STATUS_UNAUTHORIZED, "Invalid username or password", NULL);
         return;
     }
     if (ok != 1) {
-        log_event(LOG_ERROR, session->client_ip, username, "Loi database khi xac thuc");
+        log_event(LOG_ERROR, session->client_ip, username, "Database error during authentication");
         send_response(session, STATUS_ERROR, "Database error", NULL);
         return;
     }
@@ -91,7 +91,7 @@ void handle_login(ClientSession *session, cJSON *data) {
     ClientSession *existing = session_find_by_username(username);
     if (existing != NULL) {
         log_event(LOG_WARNING, session->client_ip, username,
-                  "Tu choi dang nhap: Tai khoan dang online tai mot session khac (fd=%d)", existing->socket_fd);
+                  "Login rejected: account is already online in another session (fd=%d)", existing->socket_fd);
         send_response(session, STATUS_CONFLICT, "This account is already logged in on another device or window", NULL);
         return;
     }
@@ -106,7 +106,7 @@ void handle_login(ClientSession *session, cJSON *data) {
     session->team_id = -1;
 
     log_event(LOG_INFO, session->client_ip, session->username,
-              "Dang nhap thanh cong, cap token: %s", session->token);
+              "Login successful, issued token: %s", session->token);
 
     cJSON *res_data = cJSON_CreateObject();
     cJSON_AddStringToObject(res_data, "token", session->token);
@@ -126,7 +126,7 @@ void handle_logout(ClientSession *session, cJSON *data) {
         return;
     }
 
-    log_event(LOG_INFO, session->client_ip, session->username, "Nguoi dung dang xuat khoi he thong");
+    log_event(LOG_INFO, session->client_ip, session->username, "User logged out");
 
     team_handle_disconnect(session);
     session->token[0] = '\0';

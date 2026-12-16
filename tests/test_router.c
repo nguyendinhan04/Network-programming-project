@@ -75,21 +75,21 @@ void test_access_control() {
     memset(&g_game_state, 0, sizeof(g_game_state));
     pthread_mutex_init(&g_game_state.state_mutex, NULL);
 
-    printf("[TEST 1] Kiểm tra gói tin thiếu trường 'cmd' ... ");
+    printf("[TEST 1] Reject packet missing 'cmd' field ... ");
     cJSON *req1 = cJSON_Parse("{\"data\":\"hello\"}");
     router_dispatch(session_ptr, req1);
     cJSON_Delete(req1);
     assert(read_response_status(sv[1]) == STATUS_BAD_REQUEST);
     printf("PASSED (400 Bad Request)\n");
 
-    printf("[TEST 2] Kiểm tra lệnh không tồn tại ... ");
+    printf("[TEST 2] Reject unsupported command ... ");
     cJSON *req2 = cJSON_Parse("{\"cmd\":\"HACK_DATABASE\"}");
     router_dispatch(session_ptr, req2);
     cJSON_Delete(req2);
     assert(read_response_status(sv[1]) == STATUS_BAD_REQUEST);
     printf("PASSED (400 Bad Request)\n");
 
-    printf("[TEST 3] Tầng 1: Chặn khi chưa đăng nhập (require_auth) ... ");
+    printf("[TEST 3] Layer 1: Block unauthenticated request (require_auth) ... ");
     session_ptr->state = STATE_UNAUTHENTICATED;
     cJSON *req3 = cJSON_Parse("{\"cmd\":\"CREATE_TEAM\",\"team_name\":\"Dragon\"}");
     router_dispatch(session_ptr, req3);
@@ -97,7 +97,7 @@ void test_access_control() {
     assert(read_response_status(sv[1]) == STATUS_UNAUTHORIZED);
     printf("PASSED (401 Unauthorized)\n");
 
-    printf("[TEST 4] Tầng 2: Chặn khi không phải Đội trưởng (require_leader) ... ");
+    printf("[TEST 4] Layer 2: Block non-Leader request (require_leader) ... ");
     session_ptr->state = STATE_LOBBY;
     session_ptr->role = ROLE_MEMBER; // Chỉ là member
     strcpy(session_ptr->username, "bob");
@@ -107,23 +107,23 @@ void test_access_control() {
     router_dispatch(session_ptr, req4);
     cJSON_Delete(req4);
     assert(read_response_status(sv[1]) == STATUS_FORBIDDEN);
-    printf("PASSED (403 Forbidden - Token hợp lệ nhưng không có quyền Leader)\n");
+    printf("PASSED (403 Forbidden - Valid token without Leader privileges)\n");
 
-    printf("[TEST 5] Chặn request đã đăng nhập nhưng thiếu token ... ");
+    printf("[TEST 5] Block authenticated session request missing token ... ");
     cJSON *req5 = cJSON_Parse("{\"cmd\":\"LIST_TEAMS\",\"data\":{}}");
     router_dispatch(session_ptr, req5);
     cJSON_Delete(req5);
     assert(read_response_status(sv[1]) == STATUS_UNAUTHORIZED);
     printf("PASSED (401 Unauthorized)\n");
 
-    printf("[TEST 6] Chặn lệnh có token không hợp lệ ... ");
+    printf("[TEST 6] Block command with invalid token ... ");
     cJSON *req6 = cJSON_Parse("{\"cmd\":\"LIST_TEAMS\",\"token\":\"invalid-token\",\"data\":{}}");
     router_dispatch(session_ptr, req6);
     cJSON_Delete(req6);
     assert(read_response_status(sv[1]) == STATUS_UNAUTHORIZED);
     printf("PASSED (401 Unauthorized)\n");
 
-    printf("[TEST 7] Không cho dùng token của session khác ... ");
+    printf("[TEST 7] Reject token belonging to another session ... ");
     int other_sv[2];
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, other_sv) == 0);
     ClientSession *other_session = session_create(other_sv[0], "127.0.0.1");
@@ -140,7 +140,7 @@ void test_access_control() {
     close(other_sv[1]);
     printf("PASSED (401 Unauthorized)\n");
 
-    printf("[TEST 8] Tầng 3: Chặn khi trận đấu chưa bắt đầu ... ");
+    printf("[TEST 8] Layer 3: Block command before match starts ... ");
     session_ptr->role = ROLE_LEADER;
     strcpy(session_ptr->token, "valid-test-token");
     session_ptr->state = STATE_LOBBY;
@@ -148,9 +148,9 @@ void test_access_control() {
     router_dispatch(session_ptr, req8);
     cJSON_Delete(req8);
     assert(read_response_status(sv[1]) == STATUS_BAD_REQUEST);
-    printf("PASSED (400 Bad Request - Trận đấu chưa diễn ra)\n");
+    printf("PASSED (400 Bad Request - Match not in progress)\n");
 
-    printf("[TEST 9] REGISTER dùng data và không cần token ... ");
+    printf("[TEST 9] REGISTER uses data payload and requires no token ... ");
     session_ptr->state = STATE_UNAUTHENTICATED;
     session_ptr->username[0] = '\0';
     session_ptr->token[0] = '\0';
@@ -161,7 +161,7 @@ void test_access_control() {
     assert(status9 == STATUS_OK || status9 == STATUS_CONFLICT);
     printf("PASSED\n");
 
-    printf("[TEST 10] LOGIN trả token trong data ... ");
+    printf("[TEST 10] LOGIN returns token inside data ... ");
     cJSON *req10 = cJSON_Parse("{\"cmd\":\"LOGIN\",\"data\":{\"username\":\"testuser\",\"password\":\"123456\"}}");
     router_dispatch(session_ptr, req10);
     cJSON_Delete(req10);
@@ -170,7 +170,7 @@ void test_access_control() {
     assert(has_token);
     printf("PASSED\n");
 
-    printf("[TEST 11] DISBAND_TEAM chỉ dành cho Leader ... ");
+    printf("[TEST 11] DISBAND_TEAM is restricted to Leader ... ");
     char disband_request[128];
     snprintf(disband_request, sizeof(disband_request),
              "{\"cmd\":\"DISBAND_TEAM\",\"token\":\"%s\",\"data\":{}}",
@@ -181,7 +181,7 @@ void test_access_control() {
     assert(read_response_status(sv[1]) == STATUS_FORBIDDEN);
     printf("PASSED (403 Forbidden)\n");
 
-    printf("[TEST 12] RESPOND_INVITE được route tới handler ... ");
+    printf("[TEST 12] RESPOND_INVITE is routed to handler ... ");
     char respond_request[128];
     snprintf(respond_request, sizeof(respond_request),
              "{\"cmd\":\"RESPOND_INVITE\",\"token\":\"%s\",\"data\":{}}",
@@ -190,9 +190,9 @@ void test_access_control() {
     router_dispatch(session_ptr, req12);
     cJSON_Delete(req12);
     assert(read_response_status(sv[1]) == STATUS_BAD_REQUEST);
-    printf("PASSED (Handler trả lỗi dữ liệu thiếu)\n");
+    printf("PASSED (Handler returned missing-data error)\n");
 
-    printf("[TEST 13] TOGGLE_READY được route tới handler ... ");
+    printf("[TEST 13] TOGGLE_READY is routed to handler ... ");
     char ready_request[128];
     snprintf(ready_request, sizeof(ready_request),
              "{\"cmd\":\"TOGGLE_READY\",\"token\":\"%s\",\"data\":{}}",
@@ -201,9 +201,9 @@ void test_access_control() {
     router_dispatch(session_ptr, req13);
     cJSON_Delete(req13);
     assert(read_response_status(sv[1]) == STATUS_BAD_REQUEST);
-    printf("PASSED (Handler trả lỗi dữ liệu thiếu)\n");
+    printf("PASSED (Handler returned missing-data error)\n");
 
-    printf("[TEST 14] LOGOUT vô hiệu hóa token của session ... ");
+    printf("[TEST 14] LOGOUT invalidates session token ... ");
     char logout_request[128];
     snprintf(logout_request, sizeof(logout_request),
              "{\"cmd\":\"LOGOUT\",\"token\":\"%s\",\"data\":{}}",
@@ -216,7 +216,7 @@ void test_access_control() {
     assert(session_ptr->state == STATE_UNAUTHENTICATED);
     printf("PASSED\n");
 
-    printf("[TEST 15] Legacy root payload bị từ chối ... ");
+    printf("[TEST 15] Legacy root payload is rejected ... ");
     cJSON *req15 = cJSON_Parse("{\"cmd\":\"REGISTER\",\"data\":{},\"username\":\"legacyuser\",\"password\":\"123456\"}");
     router_dispatch(session_ptr, req15);
     cJSON_Delete(req15);
