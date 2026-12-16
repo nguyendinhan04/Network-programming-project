@@ -542,8 +542,20 @@ static int team_name_exists(const char *name) {
 }
 
 void handle_list_lobbies(ClientSession *session, cJSON *data) {
-    (void)data;
     if (!session) return;
+
+    int offset = 0;
+    int limit = LIST_LOBBIES_DEFAULT_LIMIT;
+    cJSON *offset_item = cJSON_GetObjectItem(data, "offset");
+    cJSON *limit_item = cJSON_GetObjectItem(data, "limit");
+    if ((offset_item && !get_int_field(data, "offset", &offset)) ||
+        (limit_item && !get_int_field(data, "limit", &limit)) ||
+        offset < 0 || limit < 1 || limit > LIST_LOBBIES_MAX_LIMIT) {
+        send_response(session, STATUS_BAD_REQUEST,
+                      "offset must be non-negative and limit must be between 1 and 20",
+                      NULL);
+        return;
+    }
 
     cJSON *result = cJSON_CreateObject();
     cJSON *lobbies = cJSON_CreateArray();
@@ -555,7 +567,12 @@ void handle_list_lobbies(ClientSession *session, cJSON *data) {
     }
 
     pthread_mutex_lock(&g_game_state.state_mutex);
-    for (int i = 0; i < g_game_state.lobby_count; ++i) {
+    int total = g_game_state.lobby_count;
+    int start = offset < total ? offset : total;
+    int remaining = total - start;
+    int page_count = remaining < limit ? remaining : limit;
+    int end = start + page_count;
+    for (int i = start; i < end; ++i) {
         cJSON *item = make_lobby_data(&g_game_state.lobbies[i]);
         if (!item) {
             pthread_mutex_unlock(&g_game_state.state_mutex);
@@ -568,28 +585,36 @@ void handle_list_lobbies(ClientSession *session, cJSON *data) {
     }
     pthread_mutex_unlock(&g_game_state.state_mutex);
 
+    cJSON_AddNumberToObject(result, "offset", offset);
+    cJSON_AddNumberToObject(result, "limit", limit);
+    cJSON_AddNumberToObject(result, "total", total);
+    cJSON_AddBoolToObject(result, "has_more", end < total);
+    cJSON_AddNumberToObject(result, "next_offset", end);
     cJSON_AddItemToObject(result, "lobbies", lobbies);
     send_response(session, STATUS_OK, "Lobby list", result);
 }
 
 void handle_create_lobby(ClientSession *session, cJSON *data) {
     const char *name;
-    const char *team_name = NULL;
+    const char *team_name;
     cJSON *team_name_item = cJSON_GetObjectItem(data, "team_name");
     if (!session || !get_string_field(data, "lobby_name", &name) ||
         !lobby_name_is_valid(name)) {
-        if (session) send_response(session, STATUS_BAD_REQUEST, "Invalid lobby name", NULL);
+        if (session) send_error(session, STATUS_BAD_REQUEST, ERR_INVALID_LOBBY_NAME,
+                                "Invalid lobby name", NULL);
         return;
     }
-    if (team_name_item) {
-        if (!get_string_field(data, "team_name", &team_name) ||
-            strlen(team_name) >= sizeof(g_game_state.teams[0].team_name) ||
-            !team_name_has_non_whitespace(team_name)) {
-            send_response(session, STATUS_BAD_REQUEST, "Invalid team name", NULL);
-            return;
-        }
-    } else {
-        team_name = session->username;
+    if (!team_name_item) {
+        send_error(session, STATUS_BAD_REQUEST, ERR_MISSING_TEAM_NAME,
+                   "A first team name is required to create a lobby.", NULL);
+        return;
+    }
+    if (!get_string_field(data, "team_name", &team_name) ||
+        strlen(team_name) >= sizeof(g_game_state.teams[0].team_name) ||
+        !team_name_has_non_whitespace(team_name)) {
+        send_error(session, STATUS_BAD_REQUEST, ERR_INVALID_TEAM_NAME,
+                   "Invalid team name", NULL);
+        return;
     }
 
     int status = STATUS_OK;

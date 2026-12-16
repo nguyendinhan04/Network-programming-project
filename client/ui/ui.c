@@ -137,7 +137,16 @@ void ui_send_logout(void) {
 }
 
 void ui_list_lobbies(void) {
-    send_request(CMD_LIST_LOBBIES, new_data());
+    ui_list_lobbies_page(0);
+}
+
+void ui_list_lobbies_page(int offset) {
+    cJSON *data = new_data();
+    if (data) {
+        cJSON_AddNumberToObject(data, "offset", offset);
+        cJSON_AddNumberToObject(data, "limit", LOBBY_LIST_PAGE_SIZE);
+    }
+    send_request(CMD_LIST_LOBBIES, data);
 }
 
 void ui_create_lobby(const char *lobby_name, const char *team_name) {
