@@ -31,7 +31,7 @@ void test_basic_logging() {
 void test_file_output_verification() {
     printf("[TEST 2] Verifying file content ... ");
     FILE *fp = fopen(TEST_LOG_FILE, "r");
-    assert(fp != NULL && "File test_output.log phải tồn tại");
+    assert(fp != NULL && "File test_output.log must exist");
 
     char line[512];
     int line_count = 0;
