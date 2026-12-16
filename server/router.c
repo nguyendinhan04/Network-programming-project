@@ -67,7 +67,8 @@ void router_dispatch(ClientSession *session, cJSON *request) {
     if (!cmd_item || !cJSON_IsString(cmd_item)) {
         log_event(LOG_WARNING, session->client_ip, session->username,
                   "Request rejected: missing or invalid 'cmd' field");
-        send_response(session, STATUS_BAD_REQUEST, "A valid 'cmd' field is required", NULL);
+        send_error(session, STATUS_BAD_REQUEST, ERR_INVALID_CMD,
+                   "A valid 'cmd' field is required", NULL);
         return;
     }
 
@@ -86,7 +87,8 @@ void router_dispatch(ClientSession *session, cJSON *request) {
     if (!matched_route) {
         log_event(LOG_WARNING, session->client_ip, session->username,
                   "Invalid or unsupported command: %s", cmd_str);
-        send_response(session, STATUS_BAD_REQUEST, "Invalid or unsupported command", NULL);
+        send_error(session, STATUS_BAD_REQUEST, ERR_UNSUPPORTED_CMD,
+                   "Invalid or unsupported command", NULL);
         return;
     }
 
@@ -97,8 +99,8 @@ void router_dispatch(ClientSession *session, cJSON *request) {
         if (session->state == STATE_UNAUTHENTICATED) {
             log_event(LOG_WARNING, session->client_ip, session->username,
                       "Execution rejected: command '%s' requires login", cmd_str);
-            send_response(session, STATUS_UNAUTHORIZED,
-                          "You must log in before performing this action", NULL);
+            send_error(session, STATUS_UNAUTHORIZED, ERR_AUTH_REQUIRED,
+                       "You must log in before performing this action", NULL);
             return;
         }
 
@@ -113,7 +115,8 @@ void router_dispatch(ClientSession *session, cJSON *request) {
             strcmp(tok_item->valuestring, session->token) != 0) {
             log_event(LOG_WARNING, session->client_ip, session->username,
                       "Execution rejected: token is missing, invalid, or belongs to another session");
-            send_response(session, STATUS_UNAUTHORIZED, "Invalid authentication token", NULL);
+            send_error(session, STATUS_UNAUTHORIZED, ERR_INVALID_TOKEN,
+                       "Invalid authentication token", NULL);
             return;
         }
     }
@@ -123,8 +126,8 @@ void router_dispatch(ClientSession *session, cJSON *request) {
         if (session->role != ROLE_LEADER) {
             log_event(LOG_WARNING, session->client_ip, session->username,
                       "Execution rejected: command '%s' requires Leader privileges", cmd_str);
-            send_response(session, STATUS_FORBIDDEN,
-                          "Only the team Leader can perform this action", NULL);
+            send_error(session, STATUS_FORBIDDEN, ERR_NOT_TEAM_LEADER,
+                       "Only the team Leader can perform this action", NULL);
             return;
         }
     }
@@ -138,8 +141,8 @@ void router_dispatch(ClientSession *session, cJSON *request) {
         if (!is_running) {
             log_event(LOG_WARNING, session->client_ip, session->username,
                       "Execution rejected: command '%s' is only available during a match", cmd_str);
-            send_response(session, STATUS_BAD_REQUEST,
-                          "The match has not started or has already ended", NULL);
+            send_error(session, STATUS_BAD_REQUEST, ERR_MATCH_NOT_RUNNING,
+                       "The match has not started or has already ended", NULL);
             return;
         }
     }
@@ -148,7 +151,8 @@ void router_dispatch(ClientSession *session, cJSON *request) {
     if (matched_route->handler == NULL) {
         log_event(LOG_INFO, session->client_ip, session->username,
                   "Command '%s' has not been implemented by its module", cmd_str);
-        send_response(session, STATUS_ERROR, "This feature is not yet implemented", NULL);
+        send_error(session, STATUS_ERROR, ERR_NOT_IMPLEMENTED,
+                   "This feature is not yet implemented", NULL);
         return;
     }
 
@@ -158,7 +162,8 @@ void router_dispatch(ClientSession *session, cJSON *request) {
     // Payload chỉ được nhận trong object "data"; không hỗ trợ trường ở root.
     cJSON *data_payload = cJSON_GetObjectItem(request, "data");
     if (!data_payload || !cJSON_IsObject(data_payload)) {
-        send_response(session, STATUS_BAD_REQUEST, "The 'data' field must be an object", NULL);
+        send_error(session, STATUS_BAD_REQUEST, ERR_INVALID_DATA,
+                   "The 'data' field must be an object", NULL);
         return;
     }
     matched_route->handler(session, data_payload);
