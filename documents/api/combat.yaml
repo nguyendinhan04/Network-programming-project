@@ -54,15 +54,13 @@ paths:
           description: Yêu cầu sai hoặc trận chưa chạy hay đã hết hạn.
           content:
             application/json:
-              example: {"status": 400, "msg": "Invalid castle radar request.", "data": {"reason": "INVALID_FIELD", "field": "castle_id"}}
+              example: {"status": 400, "msg": "Invalid castle radar request.", "error": "INVALID_FIELD", "data": {"field": "castle_id"}}
         '401':
           description: Phiên xác thực không hợp lệ.
         '403':
           description: Người chơi không thuộc đội đang tham gia trận.
         '500':
-          description: Lỗi nội bộ (INTERNAL_ERROR nếu do handler TV4 trả).
-        '560':
-          description: Dữ liệu câu hỏi lâu đài chưa sẵn sàng (CASTLE_UNAVAILABLE).
+          description: Lỗi nội bộ (INTERNAL_ERROR nếu do handler TV4 trả). Dữ liệu câu hỏi lâu đài chưa sẵn sàng (CASTLE_UNAVAILABLE).
 
   /cmd/EQUIP_DEFENSE:
     post:
@@ -118,24 +116,18 @@ paths:
         '401':
           description: Phiên xác thực không hợp lệ.
         '403':
-          description: Người chơi không thuộc đội đang tham gia trận.
-        '460':
-          description: Revision của thành đã cũ (STALE_CASTLE).
+          description: Người chơi không thuộc đội đang tham gia trận. Đội gửi lệnh không sở hữu thành (NOT_CASTLE_OWNER).
+        '409':
+          description: Revision của thành đã cũ (STALE_CASTLE). Thành đã đủ 8 lớp tường (DEFENSE_LIMIT). Kho đội đã hết loại tường được chọn (OUT_OF_STOCK).
           content:
             application/json:
-              example: {"status": 460, "msg": "The castle changed. Refresh its defenses and try again.", "data": {"reason": "STALE_CASTLE"}}
-        '463':
-          description: Thành đã đủ 8 lớp tường (DEFENSE_LIMIT).
-          content:
-            application/json:
-              example: {"status": 463, "msg": "The castle already has the maximum number of walls.", "data": {"reason": "DEFENSE_LIMIT"}}
-        '464':
-          description: Kho đội đã hết loại tường được chọn (OUT_OF_STOCK).
-          content:
-            application/json:
-              example: {"status": 464, "msg": "Your team has no walls of that type in stock.", "data": {"reason": "OUT_OF_STOCK"}}
-        '466':
-          description: Đội gửi lệnh không sở hữu thành (NOT_CASTLE_OWNER).
+              examples:
+                STALE_CASTLE:
+                  value: {"status": 409, "msg": "The castle changed. Refresh its defenses and try again.", "error": "STALE_CASTLE"}
+                DEFENSE_LIMIT:
+                  value: {"status": 409, "msg": "The castle already has the maximum number of walls.", "error": "DEFENSE_LIMIT"}
+                OUT_OF_STOCK:
+                  value: {"status": 409, "msg": "Your team has no walls of that type in stock.", "error": "OUT_OF_STOCK"}
         '500':
           description: Lỗi nội bộ (INTERNAL_ERROR nếu do handler TV4 trả).
 
@@ -193,23 +185,16 @@ paths:
         '401':
           description: Phiên xác thực không hợp lệ.
         '403':
-          description: Người chơi không thuộc đội đang tham gia trận.
-        '460':
-          description: Revision của thành đã cũ (STALE_CASTLE).
-        '462':
-          description: Thành đã hết tường (NO_DEFENSE).
+          description: Người chơi không thuộc đội đang tham gia trận. Đội gửi lệnh đang sở hữu thành (OWN_CASTLE).
+        '409':
+          description: Revision của thành đã cũ (STALE_CASTLE). Thành đã hết tường (NO_DEFENSE). Kho đội đã hết loại vũ khí được chọn (OUT_OF_STOCK). Vũ khí yếu hơn lớp tường ngoài (INSUFFICIENT_ATK). Data có thể kèm castle_id, item, attack và outer_layer_def.
           content:
             application/json:
-              example: {"status": 462, "msg": "This castle has no defensive walls.", "data": {"reason": "NO_DEFENSE"}}
-        '464':
-          description: Kho đội đã hết loại vũ khí được chọn (OUT_OF_STOCK).
-        '465':
-          description: Vũ khí yếu hơn lớp tường ngoài (INSUFFICIENT_ATK). Data có thể kèm castle_id, item, attack và outer_layer_def.
-          content:
-            application/json:
-              example: {"status": 465, "msg": "Your weapon is too weak to destroy the outer wall.", "data": {"reason": "INSUFFICIENT_ATK", "castle_id": 1, "item": "ballista", "attack": 1000, "outer_layer_def": 3000}}
-        '466':
-          description: Đội gửi lệnh đang sở hữu thành (OWN_CASTLE).
+              examples:
+                NO_DEFENSE:
+                  value: {"status": 409, "msg": "This castle has no defensive walls.", "error": "NO_DEFENSE"}
+                INSUFFICIENT_ATK:
+                  value: {"status": 409, "msg": "Your weapon is too weak to destroy the outer wall.", "data": {"castle_id": 1, "item": "ballista", "attack": 1000, "outer_layer_def": 3000}, "error": "INSUFFICIENT_ATK"}
         '500':
           description: Lỗi nội bộ (INTERNAL_ERROR nếu do handler TV4 trả).
 
@@ -261,18 +246,16 @@ paths:
         '401':
           description: Phiên xác thực không hợp lệ.
         '403':
-          description: Người chơi không thuộc đội đang tham gia trận.
-        '462':
+          description: Người chơi không thuộc đội đang tham gia trận. Đội gửi lệnh đang sở hữu thành (OWN_CASTLE).
+        '409':
           description: Thành vẫn còn tường (CASTLE_DEFENDED).
           content:
             application/json:
-              example: {"status": 462, "msg": "Destroy the remaining walls to open the question.", "data": {"reason": "CASTLE_DEFENDED"}}
-        '466':
-          description: Đội gửi lệnh đang sở hữu thành (OWN_CASTLE).
+              examples:
+                CASTLE_DEFENDED:
+                  value: {"status": 409, "msg": "Destroy the remaining walls to open the question.", "error": "CASTLE_DEFENDED"}
         '500':
-          description: Lỗi nội bộ (INTERNAL_ERROR nếu do handler TV4 trả).
-        '560':
-          description: Dữ liệu câu hỏi lâu đài chưa sẵn sàng (CASTLE_UNAVAILABLE).
+          description: Lỗi nội bộ (INTERNAL_ERROR nếu do handler TV4 trả). Dữ liệu câu hỏi lâu đài chưa sẵn sàng (CASTLE_UNAVAILABLE).
 
   /cmd/SUBMIT_ANSWER/castle:
     post:
@@ -331,19 +314,13 @@ paths:
         '401':
           description: Phiên xác thực không hợp lệ.
         '403':
-          description: Người chơi không thuộc đội đang tham gia trận.
-        '460':
-          description: ID câu hỏi không khớp lượt đang mở (STALE_QUESTION).
-        '461':
-          description: Đội khác đã chiếm thành trong đúng lượt này (CASTLE_ALREADY_CAPTURED).
+          description: Người chơi không thuộc đội đang tham gia trận. Đội gửi lệnh đang sở hữu thành (OWN_CASTLE).
+        '409':
+          description: ID câu hỏi không khớp lượt đang mở (STALE_QUESTION). Đội khác đã chiếm thành trong đúng lượt này (CASTLE_ALREADY_CAPTURED). Thành vẫn còn tường (CASTLE_DEFENDED).
           content:
             application/json:
-              example: {"status": 461, "msg": "Another team already captured the castle this round. Open the new question.", "data": {"reason": "CASTLE_ALREADY_CAPTURED"}}
-        '462':
-          description: Thành vẫn còn tường (CASTLE_DEFENDED).
-        '466':
-          description: Đội gửi lệnh đang sở hữu thành (OWN_CASTLE).
+              examples:
+                CASTLE_ALREADY_CAPTURED:
+                  value: {"status": 409, "msg": "Another team already captured the castle this round. Open the new question.", "error": "CASTLE_ALREADY_CAPTURED"}
         '500':
-          description: Lỗi nội bộ (INTERNAL_ERROR nếu do handler TV4 trả).
-        '560':
-          description: Dữ liệu câu hỏi lâu đài chưa sẵn sàng (CASTLE_UNAVAILABLE).
+          description: Lỗi nội bộ (INTERNAL_ERROR nếu do handler TV4 trả). Dữ liệu câu hỏi lâu đài chưa sẵn sàng (CASTLE_UNAVAILABLE).

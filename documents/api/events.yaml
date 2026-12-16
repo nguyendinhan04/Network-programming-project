@@ -55,13 +55,48 @@ paths:
                                 iron: { type: integer, example: 5 }
                                 gold: { type: integer, example: 0 }
 
+  /events/CASTLE_UPDATED:
+    get:
+      tags:
+        - Server Push Events
+      summary: Sự kiện gắn hoặc phá tường lâu đài (CASTLE_UPDATED)
+      operationId: eventCastleUpdated
+      responses:
+        '200':
+          description: Bản tin gửi cho toàn lobby sau khi gắn hoặc phá tường thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  event:
+                    type: string
+                    example: "CASTLE_UPDATED"
+                  payload:
+                    type: object
+                    properties:
+                      action:
+                        type: string
+                        enum: [equip, attack]
+                      actor_team_id:
+                        type: integer
+                        example: 10
+                      item:
+                        type: string
+                        example: ballista
+                      msg:
+                        type: string
+                        example: "Team Alpha broke the outer wall of Team Beta's Castle 2."
+                      castle:
+                        $ref: './openapi.yaml#/components/schemas/CastleInfo'
+
   /events/CASTLE_OCCUPIED:
     get:
       tags:
         - Server Push Events
       summary: Sự kiện lâu đài bị đổi chủ (CASTLE_OCCUPIED)
       description: |
-        Bắn sự kiện tức thời cho toàn bộ người chơi trong phòng khi một đội cướp cờ hoặc chiếm đóng thành công một lâu đài.
+        Gửi cho toàn lobby khi một đội trả lời đúng và chiếm lâu đài. Thông báo nêu tên đội chiếm, số lâu đài và chủ cũ nếu có.
       operationId: eventCastleOccupied
       responses:
         '200':
@@ -74,24 +109,17 @@ paths:
                   event:
                     type: string
                     example: "CASTLE_OCCUPIED"
-                  lobby_id:
-                    type: integer
-                    example: 1
                   payload:
                     type: object
                     properties:
-                      castle_id:
-                        type: integer
-                        example: 2
-                      new_owner_team_id:
-                        type: integer
-                        example: 10
-                      old_owner_team_id:
+                      previous_owner_team_id:
                         type: integer
                         example: -1
-                      captured_by:
+                      msg:
                         type: string
-                        example: "alice"
+                        example: "Team Alpha captured neutral Castle 2."
+                      castle:
+                        $ref: './openapi.yaml#/components/schemas/CastleInfo'
 
   /events/LOBBY_UPDATED:
     get:
