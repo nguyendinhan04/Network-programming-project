@@ -6,6 +6,7 @@
 
 #include "view.h"
 #include "../../common/member4_radar.h"
+#include <limits.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
@@ -163,8 +164,23 @@ static void reset_lobby_state_locked(void) {
     g_view.selected_lobby_id = -1;
     g_view.lobby_count = 0;
     g_view.lobbies_known = 0;
+    g_view.lobby_page_offset = 0;
+    g_view.lobby_page_limit = 0;
+    g_view.lobby_total = 0;
+    g_view.lobby_page_has_more = 0;
     reset_team_state_locked();
     reset_match_state_locked();
+}
+
+static void update_lobby_page_has_more_locked(void) {
+    if (!g_view.lobbies_known) return;
+    int page_count = g_view.lobby_count;
+    if (g_view.lobby_page_limit > 0 && page_count > g_view.lobby_page_limit) {
+        page_count = g_view.lobby_page_limit;
+    }
+    g_view.lobby_page_has_more =
+        page_count < g_view.lobby_total &&
+        g_view.lobby_page_offset < g_view.lobby_total - page_count;
 }
 
 static void sync_my_resources_locked(void) {
@@ -439,6 +455,9 @@ static void apply_lobby_locked(const cJSON *payload) {
     if (lobby_id < 0) return;
     const char *action = json_string(payload, "action");
     if (strcmp(action, "DELETED") == 0) {
+        if (g_view.lobbies_known && g_view.lobby_total > 0) {
+            --g_view.lobby_total;
+        }
         for (int i = 0; i < g_view.lobby_count; ++i) {
             if (g_view.lobbies[i].lobby_id != lobby_id) continue;
             for (int j = i; j < g_view.lobby_count - 1; ++j) {
@@ -447,6 +466,7 @@ static void apply_lobby_locked(const cJSON *payload) {
             --g_view.lobby_count;
             break;
         }
+        update_lobby_page_has_more_locked();
         if (g_view.my_lobby_id == lobby_id) clear_current_lobby_locked();
         return;
     }
@@ -458,8 +478,21 @@ static void apply_lobby_locked(const cJSON *payload) {
             break;
         }
     }
-    if (index < 0 && g_view.lobby_count < MAX_CLIENTS) {
-        index = g_view.lobby_count++;
+    if (index < 0) {
+        int should_add = !g_view.lobbies_known;
+        if (g_view.lobbies_known && strcmp(action, "CREATED") == 0) {
+            int previous_total = g_view.lobby_total;
+            if (g_view.lobby_total < INT_MAX) ++g_view.lobby_total;
+            int page_is_last = g_view.lobby_count <= previous_total &&
+                               g_view.lobby_page_offset ==
+                                   previous_total - g_view.lobby_count;
+            int page_has_room = g_view.lobby_page_limit <= 0 ||
+                                g_view.lobby_count < g_view.lobby_page_limit;
+            should_add = page_is_last && page_has_room;
+        }
+        if (should_add && g_view.lobby_count < MAX_CLIENTS) {
+            index = g_view.lobby_count++;
+        }
     }
     if (index >= 0) {
         LobbyRow *row = &g_view.lobbies[index];
@@ -472,6 +505,7 @@ static void apply_lobby_locked(const cJSON *payload) {
         snprintf(row->status, sizeof(row->status), "%s",
                  json_string(payload, "status"));
     }
+    update_lobby_page_has_more_locked();
     if (g_view.my_lobby_id == lobby_id) {
         snprintf(g_view.my_lobby_name, sizeof(g_view.my_lobby_name), "%s",
                  json_string(payload, "lobby_name"));
@@ -582,6 +616,11 @@ static void apply_lobby_list_locked(const cJSON *data) {
         row->player_count = json_int(item, "player_count", 0);
         snprintf(row->status, sizeof(row->status), "%s", json_string(item, "status"));
     }
+    g_view.lobby_page_offset = json_int(data, "offset", 0);
+    g_view.lobby_page_limit = json_int(data, "limit", count);
+    g_view.lobby_total = json_int(data, "total", count);
+    g_view.lobby_page_has_more =
+        cJSON_IsTrue(cJSON_GetObjectItem(data, "has_more"));
     g_view.lobbies_known = 1;
 }
 

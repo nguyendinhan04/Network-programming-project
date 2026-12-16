@@ -112,6 +112,10 @@ typedef struct {
     LobbyRow lobbies[MAX_CLIENTS];
     int      lobby_count;
     int      lobbies_known;
+    int      lobby_page_offset;
+    int      lobby_page_limit;
+    int      lobby_total;
+    int      lobby_page_has_more;
 
     int my_team_id;
     int selected_team_id;

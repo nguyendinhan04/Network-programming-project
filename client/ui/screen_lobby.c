@@ -106,9 +106,26 @@ void screen_lobby(const ClientView *view) {
             g_selected_lobby_id = lobby->lobby_id;
         }
     }
-    if (ui_button((Rectangle){ 40, 258, 132, 34 }, "Refresh", online, false)) {
+    if (ui_button((Rectangle){ 40, 258, 92, 34 }, "Previous",
+                  online && view->lobby_page_offset > 0, false)) {
+        g_selected_lobby_id = -1;
+        int previous_offset = view->lobby_page_offset - LOBBY_LIST_PAGE_SIZE;
+        ui_list_lobbies_page(previous_offset > 0 ? previous_offset : 0);
+    }
+    if (ui_button((Rectangle){ 140, 258, 92, 34 }, "Next",
+                  online && view->lobby_page_has_more, false)) {
+        g_selected_lobby_id = -1;
+        ui_list_lobbies_page(view->lobby_page_offset + LOBBY_LIST_PAGE_SIZE);
+    }
+    if (ui_button((Rectangle){ 240, 258, 100, 34 }, "Refresh", online, false)) {
         ui_list_lobbies();
     }
+    char lobby_page_text[64];
+    int first_lobby = view->lobby_total == 0 ? 0 : view->lobby_page_offset + 1;
+    int last_lobby = view->lobby_page_offset + view->lobby_count;
+    snprintf(lobby_page_text, sizeof(lobby_page_text), "%d-%d / %d",
+             first_lobby, last_lobby, view->lobby_total);
+    ui_text(350, 268, 14, UI_MUTED, lobby_page_text);
 
     ui_text(40, 310, 22, UI_TEXT, "Teams in your lobby");
     if (view->my_lobby_id < 0) {

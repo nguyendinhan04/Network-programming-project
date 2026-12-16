@@ -1,5 +1,6 @@
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -41,6 +42,16 @@ static void assert_response(int fd, int expected_status) {
     cJSON *json = read_json(fd);
     cJSON *status = cJSON_GetObjectItem(json, "status");
     assert(status && status->valueint == expected_status);
+    cJSON_Delete(json);
+}
+
+static void assert_error_code(int fd, int expected_status, const char *expected_error) {
+    cJSON *json = read_json(fd);
+    cJSON *status = cJSON_GetObjectItem(json, "status");
+    cJSON *error = cJSON_GetObjectItem(json, "error");
+    assert(status && status->valueint == expected_status);
+    assert(error && cJSON_IsString(error));
+    assert(strcmp(error->valuestring, expected_error) == 0);
     cJSON_Delete(json);
 }
 
@@ -158,6 +169,51 @@ static void drain_created_team(TestClient *clients, int count,
     }
 }
 
+static void test_lobby_list_pagination(TestClient *client) {
+    const int lobby_total = LIST_LOBBIES_MAX_LIMIT + 5;
+    g_game_state.lobbies = calloc((size_t)lobby_total, sizeof(*g_game_state.lobbies));
+    assert(g_game_state.lobbies != NULL);
+    g_game_state.lobby_count = lobby_total;
+    g_game_state.lobby_capacity = lobby_total;
+    for (int i = 0; i < lobby_total; ++i) {
+        Lobby *lobby = &g_game_state.lobbies[i];
+        lobby->lobby_id = i + 1;
+        snprintf(lobby->lobby_name, sizeof(lobby->lobby_name), "Lobby %d", i + 1);
+        snprintf(lobby->owner_username, sizeof(lobby->owner_username), "owner%d", i + 1);
+    }
+
+    call_handler(handle_list_lobbies, client->session, "{\"offset\":0,\"limit\":20}");
+    cJSON *first_page = read_json(client->peer_fd);
+    cJSON *first_data = cJSON_GetObjectItem(first_page, "data");
+    cJSON *first_lobbies = cJSON_GetObjectItem(first_data, "lobbies");
+    cJSON *has_more = cJSON_GetObjectItem(first_data, "has_more");
+    cJSON *next_offset = cJSON_GetObjectItem(first_data, "next_offset");
+    assert(cJSON_GetObjectItem(first_page, "status")->valueint == STATUS_OK);
+    assert(cJSON_GetArraySize(first_lobbies) == LIST_LOBBIES_MAX_LIMIT);
+    assert(cJSON_GetObjectItem(first_data, "total")->valueint == lobby_total);
+    assert(cJSON_IsTrue(has_more));
+    assert(next_offset && next_offset->valueint == LIST_LOBBIES_MAX_LIMIT);
+    char *serialized = cJSON_PrintUnformatted(first_page);
+    assert(serialized && strlen(serialized) + 2 < BUFFER_SIZE);
+    free(serialized);
+    cJSON_Delete(first_page);
+
+    call_handler(handle_list_lobbies, client->session, "{\"offset\":20,\"limit\":20}");
+    cJSON *last_page = read_json(client->peer_fd);
+    cJSON *last_data = cJSON_GetObjectItem(last_page, "data");
+    cJSON *last_lobbies = cJSON_GetObjectItem(last_data, "lobbies");
+    has_more = cJSON_GetObjectItem(last_data, "has_more");
+    next_offset = cJSON_GetObjectItem(last_data, "next_offset");
+    assert(cJSON_GetArraySize(last_lobbies) == 5);
+    assert(!cJSON_IsTrue(has_more));
+    assert(next_offset && next_offset->valueint == lobby_total);
+    cJSON_Delete(last_page);
+
+    call_handler(handle_list_lobbies, client->session, "{\"offset\":0,\"limit\":21}");
+    assert_response(client->peer_fd, STATUS_BAD_REQUEST);
+    game_state_release_dynamic_state();
+}
+
 int main(void) {
     memset(&g_game_state, 0, sizeof(g_game_state));
     assert(pthread_mutex_init(&g_game_state.state_mutex, NULL) == 0);
@@ -166,6 +222,20 @@ int main(void) {
     TestClient alice = create_client("alice");
     TestClient bob = create_client("bob");
     TestClient charlie = create_client("charlie");
+
+    test_lobby_list_pagination(&alice);
+
+    call_handler(handle_create_lobby, alice.session, "{\"lobby_name\":\"No team\"}");
+    assert_error_code(alice.peer_fd, STATUS_BAD_REQUEST, ERR_MISSING_TEAM_NAME);
+    assert(alice.session->lobby_id == -1);
+    assert(alice.session->team_id == -1);
+    assert(g_game_state.lobby_count == 0);
+
+    call_handler(handle_create_lobby, charlie.session,
+                 "{\"lobby_name\":\"Blank team\",\"team_name\":\"   \"}");
+    assert_error_code(charlie.peer_fd, STATUS_BAD_REQUEST, ERR_INVALID_TEAM_NAME);
+    assert(charlie.session->lobby_id == -1);
+    assert(g_game_state.lobby_count == 0);
 
     call_handler(handle_create_lobby, alice.session,
                  "{\"lobby_name\":\"Alpha\",\"team_name\":\"Dragon\"}");
@@ -365,8 +435,9 @@ int main(void) {
     int private_team_id = alice.session->team_id;
     assert_event(alice.peer_fd, EVENT_TEAM_UPDATE);
 
-    call_handler(handle_create_lobby, bob.session, "{\"lobby_name\":\"Other\"}");
-    assert_create_lobby_response(bob.peer_fd, "bob");
+    call_handler(handle_create_lobby, bob.session,
+                 "{\"lobby_name\":\"Other\",\"team_name\":\"Bob Team\"}");
+    assert_create_lobby_response(bob.peer_fd, "Bob Team");
     drain_lobby_updates(&alice, &bob, &charlie);
     assert_event(bob.peer_fd, EVENT_TEAM_UPDATE);
     lobby_id = bob.session->lobby_id;
@@ -415,8 +486,8 @@ int main(void) {
     }
 
     call_handler(handle_create_lobby, clients[0].session,
-                 "{\"lobby_name\":\"Limit\"}");
-    assert_create_lobby_response(clients[0].peer_fd, "alice");
+                 "{\"lobby_name\":\"Limit\",\"team_name\":\"Limit Team\"}");
+    assert_create_lobby_response(clients[0].peer_fd, "Limit Team");
     for (int i = 0; i < 9; ++i) assert_event(clients[i].peer_fd, EVENT_LOBBY_UPDATED);
     assert_event(clients[0].peer_fd, EVENT_TEAM_UPDATE);
     lobby_id = clients[0].session->lobby_id;
