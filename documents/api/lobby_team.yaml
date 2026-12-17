@@ -4,17 +4,17 @@ paths:
     post:
       tags:
         - TV2 - Lobby & Team
-      summary: Liệt kê các Lobby (LIST_LOBBIES)
+      summary: List lobbies (LIST_LOBBIES)
       description: |
-        Trả về một trang Lobby theo thứ tự lưu trong server. Mặc định trả 20 Lobby;
-        `limit` tối đa là 20. Dùng `next_offset` của response để lấy trang tiếp theo.
+        Returns one page of lobbies in server storage order. The default page size is 20;
+        `limit` cannot exceed 20. Use `next_offset` from the response to request the next page.
       operationId: listLobbies
       x-implementation-status: implemented
       requestBody:
         $ref: '#/components/requestBodies/ListLobbiesRequest'
       responses:
         '200':
-          description: Danh sách Lobby
+          description: Lobby list
           content:
             application/json:
               schema:
@@ -37,10 +37,10 @@ paths:
                       status: "WAITING"
         '400':
           $ref: '#/components/responses/BadRequest'
-          description: Trường data phải là JSON object; offset phải không âm và limit phải từ 1 đến 20
+          description: The data field must be a JSON object; offset must be non-negative and limit must be between 1 and 20.
         '401':
           $ref: '#/components/responses/Unauthorized'
-          description: Token thiếu hoặc không hợp lệ
+          description: The token is missing or invalid.
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -48,20 +48,20 @@ paths:
     post:
       tags:
         - TV2 - Lobby & Team
-      summary: Tạo Lobby (CREATE_LOBBY)
+      summary: Create a lobby (CREATE_LOBBY)
       description: |
-        Tạo Lobby và team đầu tiên trong cùng một thao tác; người tạo là chủ Lobby và Leader
-        của team. Cả `lobby_name` và `team_name` đều bắt buộc. Tên team bị thiếu, rỗng,
-        chỉ có khoảng trắng hoặc dài quá giới hạn sẽ bị từ chối; server không tự dùng username.
-        Chỉ chủ Lobby được bắt đầu trận khi có ít nhất
-        2 team, mọi người đã thuộc team và tất cả team đều Ready.
+        Creates a lobby and its first team in a single operation; the creator becomes the lobby owner and
+        team leader. Both `lobby_name` and `team_name` are required. A missing, empty, whitespace-only, or
+        overlong team name is rejected; the server does not use the username as a fallback. Only the lobby
+        owner can start a match, and only when there are at least 2 teams, every player belongs to a team,
+        and all teams are ready.
       operationId: createLobby
       x-implementation-status: implemented
       requestBody:
         $ref: '#/components/requestBodies/CreateLobbyRequest'
       responses:
         '200':
-          description: Tạo Lobby thành công
+          description: Lobby created successfully.
           content:
             application/json:
               schema:
@@ -87,36 +87,36 @@ paths:
                         role: "LEADER"
                         ready: false
         '400':
-          description: Trường data phải là JSON object; tên Lobby hoặc tên team đầu tiên không hợp lệ
+          description: The data field must be a JSON object; the lobby name or first team name is invalid.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/BaseResponse'
               examples:
                 invalidLobbyName:
-                  summary: Tên Lobby không hợp lệ
+                  summary: Invalid lobby name
                   value:
                     status: 400
                     msg: "Invalid lobby name"
                     error: "INVALID_LOBBY_NAME"
                 missingTeamName:
-                  summary: Thiếu tên team đầu tiên
+                  summary: Missing first team name
                   value:
                     status: 400
                     msg: "A first team name is required to create a lobby."
                     error: "MISSING_TEAM_NAME"
                 invalidTeamName:
-                  summary: Tên team rỗng, chỉ có khoảng trắng hoặc quá dài
+                  summary: Team name is empty, contains only whitespace, or is too long
                   value:
                     status: 400
                     msg: "Invalid team name"
                     error: "INVALID_TEAM_NAME"
         '401':
           $ref: '#/components/responses/Unauthorized'
-          description: Token thiếu hoặc không hợp lệ
+          description: The token is missing or invalid.
         '409':
           $ref: '#/components/responses/Conflict'
-          description: Tên Lobby hoặc tên team đã tồn tại, hoặc người tạo đang ở Lobby/team khác
+          description: The lobby or team name already exists, or the creator is already in another lobby or team.
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -124,15 +124,15 @@ paths:
     post:
       tags:
         - TV2 - Lobby & Team
-      summary: Tham gia Lobby (JOIN_LOBBY)
-      description: Tham gia một Lobby đang chờ; sau đó người chơi phải tạo hoặc gia nhập team trong Lobby đó.
+      summary: Join a lobby (JOIN_LOBBY)
+      description: Join a lobby that is waiting for players. The player must then create or join a team in that lobby.
       operationId: joinLobby
       x-implementation-status: implemented
       requestBody:
         $ref: '#/components/requestBodies/JoinLobbyRequest'
       responses:
         '200':
-          description: Tham gia Lobby thành công
+          description: Lobby joined successfully.
           content:
             application/json:
               schema:
@@ -144,33 +144,34 @@ paths:
                   lobby_id: 3
         '400':
           $ref: '#/components/responses/BadRequest'
-          description: Trường data phải là JSON object hoặc lobby_id không hợp lệ
+          description: The data field must be a JSON object, or lobby_id is invalid.
         '401':
           $ref: '#/components/responses/Unauthorized'
-          description: Token thiếu hoặc không hợp lệ
+          description: The token is missing or invalid.
         '404':
           $ref: '#/components/responses/NotFound'
-          description: Không tìm thấy Lobby
+          description: The lobby was not found.
         '409':
           $ref: '#/components/responses/Conflict'
-          description: Trận đấu đã bắt đầu hoặc người chơi đã ở trong Lobby khác
+          description: The match has started, or the player is already in another lobby.
 
   /cmd/LEAVE_LOBBY:
     post:
       tags:
         - TV2 - Lobby & Team
-      summary: Rời Lobby (LEAVE_LOBBY)
+      summary: Leave a lobby (LEAVE_LOBBY)
       description: |
-        Rời team hiện tại rồi rời Lobby. Nếu chủ Lobby rời đi, chuyển quyền trước cho leader
-        team cũ; nếu team cũ không còn leader thì chuyển cho leader team kế tiếp theo thứ tự
-        danh sách (quay vòng về đầu danh sách nếu cần). Xóa Lobby khi team cuối cùng rời đi.
+        Leave the current team and then leave the lobby. If the lobby owner leaves, ownership is first
+        transferred to the leader of the former team. If that team has no leader, ownership is transferred
+        to the next team leader in list order, wrapping to the start if necessary. The lobby is deleted when
+        its last team leaves.
       operationId: leaveLobby
       x-implementation-status: implemented
       requestBody:
         $ref: '#/components/requestBodies/LeaveLobbyRequest'
       responses:
         '200':
-          description: Rời Lobby thành công
+          description: Lobby left successfully.
           content:
             application/json:
               schema:
@@ -180,29 +181,29 @@ paths:
                 msg: "Left the lobby"
         '400':
           $ref: '#/components/responses/BadRequest'
-          description: Trường data bị thiếu hoặc không phải JSON object
+          description: The data field is missing or is not a JSON object.
         '401':
           $ref: '#/components/responses/Unauthorized'
-          description: Token thiếu hoặc không hợp lệ
+          description: The token is missing or invalid.
         '409':
           $ref: '#/components/responses/Conflict'
-          description: Người chơi hiện không thuộc Lobby
+          description: The player is not currently in a lobby.
 
   /cmd/CREATE_TEAM:
     post:
       tags:
         - TV2 - Lobby & Team
-      summary: Tạo team trong Lobby hiện tại (CREATE_TEAM)
+      summary: Create a team in the current lobby (CREATE_TEAM)
       description: |
-        Người chơi chưa thuộc team tạo team mới trong Lobby hiện tại và trở thành team leader.
-        Mỗi Lobby tối đa 8 team; mỗi team tối đa 3 thành viên.
+        A player who is not currently on a team can create a team in the current lobby and become its leader.
+        Each lobby can contain up to 8 teams, and each team can have up to 3 members.
       operationId: createTeam
       x-implementation-status: implemented
       requestBody:
         $ref: '#/components/requestBodies/CreateTeamRequest'
       responses:
         '200':
-          description: Tạo team thành công
+          description: Team created successfully.
           content:
             application/json:
               schema:
@@ -222,13 +223,13 @@ paths:
                       ready: false
         '400':
           $ref: '#/components/responses/BadRequest'
-          description: Trường data phải là JSON object hoặc team_name không hợp lệ
+          description: The data field must be a JSON object, or team_name is invalid.
         '401':
           $ref: '#/components/responses/Unauthorized'
-          description: Token thiếu hoặc không hợp lệ
+          description: The token is missing or invalid.
         '409':
           $ref: '#/components/responses/Conflict'
-          description: Tên team đã tồn tại, người chơi đã thuộc team, Lobby đủ 8 team hoặc trận đã bắt đầu
+          description: The team name already exists, the player is already on a team, the lobby has reached its 8-team limit, or the match has started.
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -236,44 +237,44 @@ paths:
     post:
       tags:
         - TV2 - Lobby & Team
-      summary: Giải tán team (DISBAND_TEAM)
+      summary: Disband a team (DISBAND_TEAM)
       description: |
-        Chỉ team leader được giải tán team. Các thành viên còn lại trở về trạng thái chưa thuộc team.
-        Nếu đây là team của chủ Lobby, quyền chủ chuyển cho leader team kế tiếp theo thứ tự danh sách
-        (quay vòng về đầu danh sách nếu cần); nếu không còn team nào thì Lobby bị xóa.
+        Only the team leader can disband the team. The remaining members become unaffiliated with a team.
+        If this is the lobby owner's team, ownership is transferred to the next team leader in list order,
+        wrapping to the start if necessary. The lobby is deleted if no teams remain.
       operationId: disbandTeam
       x-implementation-status: implemented
       requestBody:
         $ref: '#/components/requestBodies/DisbandTeamRequest'
       responses:
         '200':
-          description: Giải tán team thành công
+          description: Team disbanded successfully.
         '400':
           $ref: '#/components/responses/BadRequest'
-          description: Trường data bị thiếu hoặc không phải JSON object
+          description: The data field is missing or is not a JSON object.
         '401':
           $ref: '#/components/responses/Unauthorized'
-          description: Token thiếu hoặc không hợp lệ
+          description: The token is missing or invalid.
         '403':
           $ref: '#/components/responses/Forbidden'
-          description: Người gửi không phải team leader
+          description: The requester is not the team leader.
         '409':
           $ref: '#/components/responses/Conflict'
-          description: Người gửi không thuộc team hoặc trận đã bắt đầu
+          description: The requester is not on a team, or the match has started.
 
   /cmd/LIST_TEAMS:
     post:
       tags:
         - TV2 - Lobby & Team
-      summary: Liệt kê team trong Lobby hiện tại (LIST_TEAMS)
-      description: Trả về team_id, tên team, số thành viên, leader và trạng thái Ready của từng team.
+      summary: List teams in the current lobby (LIST_TEAMS)
+      description: Returns each team's ID, name, member count, leader, and ready status.
       operationId: listTeams
       x-implementation-status: implemented
       requestBody:
         $ref: '#/components/requestBodies/ListTeamsRequest'
       responses:
         '200':
-          description: Danh sách team
+          description: Team list
           content:
             application/json:
               schema:
@@ -291,13 +292,13 @@ paths:
                       is_ready: false
         '400':
           $ref: '#/components/responses/BadRequest'
-          description: Trường data bị thiếu hoặc không phải JSON object
+          description: The data field is missing or is not a JSON object.
         '401':
           $ref: '#/components/responses/Unauthorized'
-          description: Token thiếu hoặc không hợp lệ
+          description: The token is missing or invalid.
         '409':
           $ref: '#/components/responses/Conflict'
-          description: Người gửi không thuộc Lobby
+          description: The requester is not in a lobby.
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -305,15 +306,15 @@ paths:
     post:
       tags:
         - TV2 - Lobby & Team
-      summary: Liệt kê thành viên của team (LIST_MEMBERS)
-      description: Nếu bỏ team_id, server trả thành viên team hiện tại của người gửi.
+      summary: List team members (LIST_MEMBERS)
+      description: If team_id is omitted, the server returns the members of the requester's current team.
       operationId: listMembers
       x-implementation-status: implemented
       requestBody:
         $ref: '#/components/requestBodies/ListMembersRequest'
       responses:
         '200':
-          description: Chi tiết team và thành viên
+          description: Team and member details
           content:
             application/json:
               schema:
@@ -336,24 +337,24 @@ paths:
                       ready: true
         '400':
           $ref: '#/components/responses/BadRequest'
-          description: Trường data phải là JSON object, team_id không hợp lệ hoặc không tìm thấy team
+          description: The data field must be a JSON object, or team_id is invalid or the team was not found.
         '401':
           $ref: '#/components/responses/Unauthorized'
-          description: Token thiếu hoặc không hợp lệ
+          description: The token is missing or invalid.
 
   /cmd/REQUEST_JOIN:
     post:
       tags:
         - TV2 - Lobby & Team
-      summary: Gửi yêu cầu vào team (REQUEST_JOIN)
-      description: Người chưa thuộc team gửi yêu cầu; server gửi JOIN_REQUEST cho leader và JOIN_REQUEST_RESULT cho người yêu cầu khi yêu cầu được chấp nhận, từ chối hoặc bị hủy do người gửi rời Lobby hay team mục tiêu rời Lobby.
+      summary: Request to join a team (REQUEST_JOIN)
+      description: A player who is not on a team can submit a join request. The server sends JOIN_REQUEST to the leader and JOIN_REQUEST_RESULT to the requester when the request is accepted, declined, or canceled because the requester or target team leaves the lobby.
       operationId: requestJoin
       x-implementation-status: implemented
       requestBody:
         $ref: '#/components/requestBodies/RequestJoinRequest'
       responses:
         '200':
-          description: Đã gửi yêu cầu
+          description: Join request sent.
           content:
             application/json:
               schema:
@@ -365,56 +366,56 @@ paths:
                   request_id: 27
         '400':
           $ref: '#/components/responses/BadRequest'
-          description: Trường data phải là JSON object, team_id không hợp lệ hoặc không tìm thấy team
+          description: The data field must be a JSON object, or team_id is invalid or the team was not found.
         '401':
           $ref: '#/components/responses/Unauthorized'
-          description: Token thiếu hoặc không hợp lệ
+          description: The token is missing or invalid.
         '409':
           $ref: '#/components/responses/Conflict'
-          description: Người gửi đã thuộc team, team đầy, leader offline hoặc đã có yêu cầu đang chờ
+          description: The requester is already on a team, the team is full, the leader is offline, or a request is already pending.
         '500':
           $ref: '#/components/responses/InternalServerError'
-          description: Dữ liệu leader của team không hợp lệ
+          description: The team's leader data is invalid.
 
   /cmd/APPROVE_JOIN:
     post:
       tags:
         - TV2 - Lobby & Team
-      summary: Duyệt hoặc từ chối yêu cầu vào team (APPROVE_JOIN)
-      description: Chỉ leader của team được quyết định yêu cầu; accept=true thêm người vào team. Yêu cầu đã bị hủy không thể được duyệt.
+      summary: Approve or decline a team join request (APPROVE_JOIN)
+      description: Only the team leader can decide on a request. When accept is true, the requester is added to the team. A canceled request cannot be approved.
       operationId: approveJoin
       x-implementation-status: implemented
       requestBody:
         $ref: '#/components/requestBodies/ApproveJoinRequest'
       responses:
         '200':
-          description: Yêu cầu được xử lý
+          description: Join request processed.
         '400':
           $ref: '#/components/responses/BadRequest'
-          description: Trường data phải là JSON object hoặc request_id/accept không hợp lệ
+          description: The data field must be a JSON object, or request_id or accept is invalid.
         '401':
           $ref: '#/components/responses/Unauthorized'
-          description: Token thiếu hoặc không hợp lệ
+          description: The token is missing or invalid.
         '403':
           $ref: '#/components/responses/Forbidden'
-          description: Người gửi không phải leader của team liên quan
+          description: The requester is not the leader of the relevant team.
         '409':
           $ref: '#/components/responses/Conflict'
-          description: Yêu cầu hết hiệu lực, người chơi không còn tự do hoặc team đã đầy
+          description: The request has expired, the player is no longer available, or the team is full.
 
   /cmd/INVITE_PLAYER:
     post:
       tags:
         - TV2 - Lobby & Team
-      summary: Mời người chơi vào team (INVITE_PLAYER)
-      description: Chỉ leader được mời người đang online và chưa thuộc team; lời mời bị hủy nếu người nhận rời Lobby. Server gửi TEAM_INVITE cho người được mời và TEAM_INVITE_RESULT cho leader khi lời mời được chấp nhận hoặc từ chối.
+      summary: Invite a player to a team (INVITE_PLAYER)
+      description: Only the team leader can invite an online player who is not already on a team. The invitation is canceled if the invitee leaves the lobby. The server sends TEAM_INVITE to the invitee and TEAM_INVITE_RESULT to the leader when the invitation is accepted or declined.
       operationId: invitePlayer
       x-implementation-status: implemented
       requestBody:
         $ref: '#/components/requestBodies/InvitePlayerRequest'
       responses:
         '200':
-          description: Đã gửi lời mời
+          description: Invitation sent.
           content:
             application/json:
               schema:
@@ -426,121 +427,120 @@ paths:
                   invite_id: 31
         '400':
           $ref: '#/components/responses/BadRequest'
-          description: Trường data phải là JSON object hoặc username không hợp lệ/tự mời chính mình
+          description: The data field must be a JSON object, or username is invalid or the requester tried to invite themselves.
         '401':
           $ref: '#/components/responses/Unauthorized'
-          description: Token thiếu hoặc không hợp lệ
+          description: The token is missing or invalid.
         '403':
           $ref: '#/components/responses/Forbidden'
-          description: Người gửi không phải team leader
+          description: The requester is not the team leader.
         '409':
           $ref: '#/components/responses/Conflict'
-          description: Người được mời không online, đã thuộc team, team đầy hoặc đã có lời mời đang chờ
+          description: The invitee is offline or already on a team, the team is full, or an invitation is already pending.
 
   /cmd/RESPOND_INVITE:
     post:
       tags:
         - TV2 - Lobby & Team
-      summary: Chấp nhận hoặc từ chối lời mời (RESPOND_INVITE)
-      description: Chỉ người nhận lời mời mới có thể phản hồi; lời mời không còn hiệu lực sau khi người nhận rời Lobby. accept=true thêm họ vào team và server gửi TEAM_INVITE_RESULT cho leader.
+      summary: Accept or decline an invitation (RESPOND_INVITE)
+      description: Only the invitee can respond. The invitation expires if the invitee leaves the lobby. When accept is true, the invitee joins the team and the server sends TEAM_INVITE_RESULT to the leader.
       operationId: respondInvite
       x-implementation-status: implemented
       requestBody:
         $ref: '#/components/requestBodies/RespondInviteRequest'
       responses:
         '200':
-          description: Lời mời được xử lý
+          description: Invitation processed.
         '400':
           $ref: '#/components/responses/BadRequest'
-          description: Trường data phải là JSON object hoặc invite_id/accept không hợp lệ
+          description: The data field must be a JSON object, or invite_id or accept is invalid.
         '401':
           $ref: '#/components/responses/Unauthorized'
-          description: Token thiếu hoặc không hợp lệ
+          description: The token is missing or invalid.
         '409':
           $ref: '#/components/responses/Conflict'
-          description: Lời mời không tồn tại, không thuộc người gửi, đã hết hiệu lực hoặc team đầy
+          description: The invitation does not exist, does not belong to the requester, has expired, or the team is full.
 
   /cmd/LEAVE_TEAM:
     post:
       tags:
         - TV2 - Lobby & Team
-      summary: Rời team (LEAVE_TEAM)
+      summary: Leave a team (LEAVE_TEAM)
       description: |
-        Người chơi rời team hiện tại. Nếu leader rời, thành viên đầu tiên còn lại được làm leader.
-        Nếu người rời là chủ Lobby, quyền chủ chuyển cho leader mới của team cũ; nếu team rỗng,
-        chuyển cho leader team kế tiếp theo thứ tự danh sách (quay vòng về đầu danh sách nếu cần).
-        Xóa Lobby nếu team cuối cùng rời đi.
+        The player leaves their current team. If the leader leaves, the first remaining member becomes the leader.
+        If the departing player is the lobby owner, ownership is transferred to the new leader of the former team.
+        If that team becomes empty, ownership is transferred to the next team leader in list order, wrapping to
+        the start if necessary. The lobby is deleted when its last team leaves.
       operationId: leaveTeam
       x-implementation-status: implemented
       requestBody:
         $ref: '#/components/requestBodies/LeaveTeamRequest'
       responses:
         '200':
-          description: Rời team thành công
+          description: Team left successfully.
         '400':
           $ref: '#/components/responses/BadRequest'
-          description: Trường data bị thiếu hoặc không phải JSON object
+          description: The data field is missing or is not a JSON object.
         '401':
           $ref: '#/components/responses/Unauthorized'
-          description: Token thiếu hoặc không hợp lệ
+          description: The token is missing or invalid.
         '409':
           $ref: '#/components/responses/Conflict'
-          description: Người gửi không thuộc team hoặc trận đã bắt đầu
+          description: The requester is not on a team, or the match has started.
 
   /cmd/KICK_MEMBER:
     post:
       tags:
         - TV2 - Lobby & Team
-      summary: Xóa thành viên khỏi team (KICK_MEMBER)
+      summary: Remove a member from a team (KICK_MEMBER)
       description: |
-        Chỉ leader được kick thành viên khác trong cùng team; leader không thể tự kick mình.
-        Server gửi TEAM_UPDATE với action=MEMBER_KICKED tới các thành viên Lobby, bao gồm cả
-        người vừa bị kick.
+        Only the team leader can remove another member of the same team; the leader cannot remove themselves.
+        The server sends TEAM_UPDATE with action=MEMBER_KICKED to all lobby members, including the removed player.
       operationId: kickMember
       x-implementation-status: implemented
       requestBody:
         $ref: '#/components/requestBodies/KickMemberRequest'
       responses:
         '200':
-          description: Kick thành viên thành công
+          description: Team member removed successfully.
         '400':
           $ref: '#/components/responses/BadRequest'
-          description: Trường data phải là JSON object hoặc target không hợp lệ/không thuộc team
+          description: The data field must be a JSON object, or target is invalid or is not on the team.
         '401':
           $ref: '#/components/responses/Unauthorized'
-          description: Token thiếu hoặc không hợp lệ
+          description: The token is missing or invalid.
         '403':
           $ref: '#/components/responses/Forbidden'
-          description: Người gửi không phải team leader
+          description: The requester is not the team leader.
         '409':
           $ref: '#/components/responses/Conflict'
-          description: Người gửi không thuộc team hoặc trận đã bắt đầu
+          description: The requester is not on a team, or the match has started.
 
   /cmd/TOGGLE_READY:
     post:
       tags:
         - TV2 - Lobby & Team
-      summary: Cập nhật Ready của bản thân (TOGGLE_READY)
+      summary: Update your ready status (TOGGLE_READY)
       description: |
-        Mỗi thành viên tự đặt trạng thái Ready của mình. Team chỉ Ready khi mọi thành viên
-        đều Ready. Chủ Lobby chỉ được Start khi có ít nhất 2 team, mọi người đã thuộc team
-        và tất cả team đều Ready; lệnh bắt đầu là START_GAME (TV3).
+        Each member controls their own ready status. A team is ready only when all of its members are ready.
+        The lobby owner can start the match only when there are at least 2 teams, every player is on a team,
+        and all teams are ready. Use START_GAME (TV3) to start the match.
       operationId: toggleReady
       x-implementation-status: implemented
       requestBody:
         $ref: '#/components/requestBodies/ToggleReadyRequest'
       responses:
         '200':
-          description: Cập nhật Ready thành công
+          description: Ready status updated successfully.
         '400':
           $ref: '#/components/responses/BadRequest'
-          description: Trường data phải là JSON object hoặc ready không phải boolean
+          description: The data field must be a JSON object, or ready is not a boolean.
         '401':
           $ref: '#/components/responses/Unauthorized'
-          description: Token thiếu hoặc không hợp lệ
+          description: The token is missing or invalid.
         '409':
           $ref: '#/components/responses/Conflict'
-          description: Người gửi không thuộc team hoặc trận đã bắt đầu
+          description: The requester is not on a team, or the match has started.
 
 components:
   requestBodies:
@@ -1246,7 +1246,7 @@ components:
             msg: "The requested operation conflicts with the current state"
 
     InternalServerError:
-      description: Server gặp lỗi nội bộ; msg được tạo theo từng handler và không phải mã lỗi ổn định.
+      description: The server encountered an internal error. The message is generated by each handler and is not a stable error code.
       content:
         application/json:
           schema:
