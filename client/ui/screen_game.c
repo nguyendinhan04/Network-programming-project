@@ -326,8 +326,11 @@ static void mine_lines(const ClientView *view, int index, char *line2, int n2,
         snprintf(line3, (size_t)n3, "%s  %s", mine->resource, mine->miner);
     } else if (mine->resource[0]) {
         snprintf(line3, (size_t)n3, "%s", mine->resource);
-    } else if (mine->unlock_at > 0) {
-        snprintf(line3, (size_t)n3, "unlock %ld", (long)mine->unlock_at);
+    } else if (mine->unlock_at > 0 && view->match_clock_known && view->match_start > 0) {
+        long at = (long)(mine->unlock_at - view->match_start);
+        if (at < 0) at = 0;
+        snprintf(line3, (size_t)n3, "opens %02ld:%02ld:%02ld",
+                 at / 3600, (at % 3600) / 60, at % 60);
     } else {
         line3[0] = '\0';
     }
@@ -440,11 +443,6 @@ void screen_game(const ClientView *view) {
     DrawRectangle(0, 0, UI_WIDTH, BAR_H, UI_PANEL);
     ui_text(20, 18, 26, UI_TEXT, "Match");
     draw_elapsed(view);
-
-    if (ui_button((Rectangle){ 130, 14, 100, 36 }, "Back", true, false)) {
-        if (view->match_over) view_finish_to_lobby();
-        else view_set_screen(SCREEN_LOBBY);
-    }
 
     res_pair(480, 14, "Wood", view->resources_known, view->wood,
              view->delta_known, view->delta_wood);
