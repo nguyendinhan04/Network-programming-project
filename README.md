@@ -1,148 +1,86 @@
 # Castle Wars — IT4062 Network Programming Project
 
-> **Trường:** Đại học Bách Khoa Hà Nội (HUST)  
-> **Môn:** Lập trình mạng — IT4062  
-> **Loại dự án:** Game chiến thuật Client-Server qua TCP Socket, viết bằng C
+**Đại học Bách khoa Hà Nội · Môn Lập trình mạng (IT4062)**
 
----
+Castle Wars là game chiến thuật nhiều người chơi, viết bằng C theo mô hình client–server qua TCP. Người chơi lập đội, trả lời câu hỏi để khai thác tài nguyên và tranh quyền kiểm soát lâu đài.
 
-## Phân công thành viên
+## Chạy trên VMware
 
-| Thành viên | Phụ trách | File chính |
-|------------|-----------|------------|
-| **TV1** | Hạ tầng mạng, Socket I/O, Xác thực & Phân quyền, Logger | `server/main.c`, `server/session.*`, `server/net_helpers.*`, `server/router.*`, `server/db_manager.*`, `server/modules/auth.*`, `common/logger.*`, `common/ring_buffer.*` |
-| **TV2** | Quản lý đội chơi & Sảnh chờ (Lobby) | `server/modules/team.*` |
-| **TV3** | Vòng đời trận đấu, Bản đồ, Khai thác mỏ & Shop | `server/modules/economy.*` |
-| **TV4** | Công - Thủ thành, Lâu đài & Vũ khí | `server/modules/combat.c`, `server/modules/combat.h` |
-
----
-
-## Cấu trúc thư mục
-
-```
-Network-programming-project/
-├── Makefile
-├── README.md
-├── .gitignore
-├── bin/                        # Compiled binaries (git-ignored)
-├── common/
-│   ├── cJSON.h / cJSON.c       # JSON parser (see below)
-│   ├── protocol.h              # Shared constants, enums, structs, CMDs
-│   ├── ring_buffer.h / .c      # Per-client receive buffer
-│   └── logger.h / .c          # Event logger
-├── server/
-│   ├── main.c                  # Server entry-point (select() loop)
-│   ├── game_state.h            # Central GameState singleton
-│   ├── session.h / .c          # Client session table
-│   ├── net_helpers.h / .c      # JSON send helpers
-│   ├── router.h / .c           # Command dispatch table
-│   ├── db_manager.h / .c       # SQLite user DB
-│   ├── member4/                # Castle question bank
-│   └── modules/
-│       ├── auth.h / .c         # TV1: register / login
-│       ├── team.h / .c         # TV2: team management
-│       ├── economy.h / .c      # TV3: resources, shop, game lifecycle
-│       └── combat.h / .c       # TV4: castle attack/defense
-└── client/
-    ├── main.c                  # Client entry-point (dual-thread)
-    ├── net_client.h / .c       # TCP connection + receiver thread
-    └── terminal_ui.h / .c     # ANSI terminal UI
-```
-
----
-
-## Dependencies
-
-### cJSON (bắt buộc)
-
-Tải cJSON về trước khi build:
+Máy ảo VMware đi kèm đã có sẵn trình biên dịch và các thư viện cần thiết. Mở máy ảo, vào thư mục gốc của dự án và chạy:
 
 ```bash
-curl -O https://raw.githubusercontent.com/DaveGamble/cJSON/master/cJSON.h
-curl -O https://raw.githubusercontent.com/DaveGamble/cJSON/master/cJSON.c
-# Đặt 2 file vào thư mục common/
-```
-
-### SQLite3
-
-```bash
-# Ubuntu/Debian
-sudo apt install libsqlite3-dev
-
-# Arch
-sudo pacman -S sqlite
-
-# macOS
-brew install sqlite
-```
-
-Client đồ họa dùng Raylib. Xem [UI.md](UI.md) để cài Raylib và chạy client.
-
----
-
-## Build
-
-```bash
-# Build cả server và client
 make all
-
-# Hoặc riêng lẻ
-make server
-make client
-
-# Dọn dẹp
-make clean
 ```
 
----
-
-## Chạy
+Mở hai terminal tại thư mục gốc của dự án. Ở terminal thứ nhất, khởi động server:
 
 ```bash
-# Khởi động server trên cổng 8080
 ./bin/server 8080
+```
 
-# Kết nối client đến server
+Ở terminal thứ hai, mở client đồ họa:
+
+```bash
 ./bin/client 127.0.0.1 8080
 ```
 
-Chạy server từ thư mục gốc của repo để nạp `server/member4/castle_questions.json`. Trong client Raylib, chọn một lâu đài trên màn hình trận để xem chủ thành và tường, gắn tường cho thành của đội, tấn công tường ngoài hoặc mở câu hỏi chiếm thành.
+Để thử nhiều người chơi trên cùng máy ảo, mở thêm các phiên client và dùng một tài khoản riêng cho mỗi người.
 
----
+## Đăng ký, đăng nhập và vào trận
 
-## Giao thức
+1. Nhập **Username** và **Password**. Nếu chưa có tài khoản, bấm **Register** để đăng ký.
+2. Bấm **Log in** để vào sảnh chờ.
+3. Tạo hoặc tham gia phòng, sau đó tạo hoặc tham gia đội. Mỗi đội có tối đa 3 người.
+4. Chủ phòng có thể bắt đầu trận khi có ít nhất 2 đội, mọi người đều đã vào đội và tất cả các đội đều sẵn sàng.
 
-Field từng lệnh tài nguyên, payload và biến nằm ở `API.md`. Luật chơi nằm ở `BUSINESS.md`. Kế hoạch theo từng tiêu chí nằm ở `WORK_PLAN.md`.
+## Cách chơi
 
-Client gửi lên server JSON 1 dòng kết thúc bằng `\r\n`:
+- **Khai thác tài nguyên.** Trả lời đúng câu hỏi ở mỏ để bắt đầu thu gỗ, đá hoặc sắt. Dùng tài nguyên để mua vũ khí và tường phòng thủ.
+- **Chiếm và giữ lâu đài.** Mỗi trận có 3 lâu đài. Khi lâu đài không còn tường, đội trả lời đúng câu hỏi trước sẽ chiếm thành và nhận vàng định kỳ. Đội giữ thành có thể dựng thêm tường. Đội tấn công phá tường từ ngoài vào trong để mở câu hỏi chiếm thành.
+- **Xếp hạng.** Trận kéo dài 4 giờ. Server xếp hạng theo lượng vàng, sau đó lần lượt so sánh sắt, đá và gỗ nếu bằng nhau.
 
-```json
-{"cmd": "LOGIN", "data": {"username": "alice", "password": "secret"}}
+## Phân công thành viên
+
+| Thành viên | Phụ trách | Mã nguồn chính |
+|---|---|---|
+| **TV1** | Hạ tầng mạng, TCP Socket, phiên kết nối, đăng ký, đăng nhập, phân quyền và ghi log | `server/main.c`, `server/session.*`, `server/net_helpers.*`, `server/router.*`, `server/db_manager.*`, `server/modules/auth.*`, `common/logger.*`, `common/ring_buffer.*` |
+| **TV2** | Quản lý phòng, đội chơi, thành viên và trạng thái sẵn sàng | `server/modules/team.*` |
+| **TV3** | Vòng đời trận đấu, bản đồ, khai thác mỏ, tài nguyên và cửa hàng | `server/modules/economy.*` |
+| **TV4** | Lâu đài, câu hỏi chiếm thành, tường phòng thủ và vũ khí | `server/modules/combat.*`, `server/member4/` |
+
+## Cấu trúc thư mục
+
+```text
+Network-programming-project/
+├── Makefile                # Build server, client và chạy các mục kiểm thử
+├── README.md               # Hướng dẫn chạy và giới thiệu dự án
+├── API.md                  # Lệnh và định dạng gói tin
+├── BUSINESS.md             # Luật chơi
+├── UI.md                   # Giao diện client
+├── WORK_PLAN.md            # Kế hoạch triển khai
+├── questions.json          # Ngân hàng câu hỏi khai thác mỏ
+├── bin/                    # File thực thi, được tạo khi build
+├── client/
+│   ├── main.c              # Điểm vào của client
+│   ├── net_client.*        # Kết nối TCP và nhận dữ liệu từ server
+│   ├── terminal_ui.*       # Giao diện terminal
+│   └── ui/                 # Giao diện Raylib
+├── common/                 # Giao thức, cJSON, logger và bộ đệm dùng chung
+├── server/
+│   ├── main.c              # Điểm vào của server
+│   ├── session.*           # Quản lý phiên kết nối
+│   ├── router.*            # Điều phối lệnh
+│   ├── db_manager.*        # Cơ sở dữ liệu tài khoản SQLite
+│   ├── game_state.*        # Trạng thái phòng, đội và trận đấu
+│   ├── modules/            # Xác thực, đội chơi, kinh tế và công thủ thành
+│   └── member4/            # Ngân hàng câu hỏi lâu đài
+├── tests/                  # Mã nguồn kiểm thử
+└── documents/              # Tài liệu bổ sung
 ```
 
-Server trả về:
+## Tài liệu kỹ thuật
 
-```json
-{"status": 200, "msg": "OK", "data": {"token": "uuid-here"}}
-```
-
-Server broadcast event:
-
-```json
-{"event": "RESOURCE_TICK", "payload": {"team_id": 1, "wood": 10}}
-```
-
----
-
-## Git workflow
-
-```bash
-# Mỗi TV làm trên nhánh riêng
-git checkout -b feature/tv2-team-management
-
-# Commit thường xuyên
-git add server/modules/team.c
-git commit -m "TV2: implement handle_create_team"
-
-# Merge vào main qua Pull Request
-```
+- [API.md](API.md) mô tả các lệnh, phản hồi và sự kiện JSON giữa client và server.
+- [BUSINESS.md](BUSINESS.md) trình bày chi tiết luật chơi và cách tính tài nguyên.
+- [UI.md](UI.md) mô tả các màn hình của client đồ họa.
+- [WORK_PLAN.md](WORK_PLAN.md) ghi lại kế hoạch triển khai theo từng hạng mục.
