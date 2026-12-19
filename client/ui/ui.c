@@ -318,6 +318,9 @@ void ui_run(void) {
     time_t fetched_match = 0;
     while (!WindowShouldClose()) {
         view_observe_link(client_is_connected());
+        if (view_take_team_refresh_request()) {
+            ui_list_teams();
+        }
 
         ClientView snap;
         view_copy(&snap);

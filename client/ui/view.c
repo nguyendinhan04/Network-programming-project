@@ -14,6 +14,7 @@
 
 static ClientView       g_view;
 static char             g_pending[32];
+static int              g_refresh_teams_after_join;
 static pthread_mutex_t  g_mu = PTHREAD_MUTEX_INITIALIZER;
 
 static void toast_locked(const char *msg, int kind) {
@@ -159,6 +160,7 @@ static void note_match_start_locked(const cJSON *payload) {
 }
 
 static void reset_lobby_state_locked(void) {
+    g_refresh_teams_after_join = 0;
     g_view.my_lobby_id = -1;
     g_view.my_lobby_name[0] = '\0';
     g_view.lobby_owner[0] = '\0';
@@ -458,6 +460,7 @@ static void apply_team_stock_locked(const cJSON *data) {
 }
 
 static void clear_current_lobby_locked(void) {
+    g_refresh_teams_after_join = 0;
     g_view.my_lobby_id = -1;
     g_view.my_lobby_name[0] = '\0';
     g_view.lobby_owner[0] = '\0';
@@ -483,7 +486,12 @@ static void apply_lobby_locked(const cJSON *payload) {
             break;
         }
         update_lobby_page_has_more_locked();
-        if (g_view.my_lobby_id == lobby_id) clear_current_lobby_locked();
+        if (g_view.my_lobby_id == lobby_id) {
+            clear_current_lobby_locked();
+            g_view.screen = SCREEN_LOBBY;
+            toast_locked("The lobby was closed. You have been returned to the lobby list.",
+                         TOAST_INFO);
+        }
         return;
     }
 
@@ -683,6 +691,7 @@ void view_init(void) {
         g_view.mines[i].site_id = i + 1;
     }
     g_pending[0] = '\0';
+    g_refresh_teams_after_join = 0;
     pthread_mutex_unlock(&g_mu);
 }
 
@@ -751,6 +760,17 @@ int view_begin_command(const char *cmd) {
     }
     pthread_mutex_unlock(&g_mu);
     return ok;
+}
+
+int view_take_team_refresh_request(void) {
+    int requested = 0;
+    pthread_mutex_lock(&g_mu);
+    if (g_refresh_teams_after_join && g_pending[0] == '\0') {
+        g_refresh_teams_after_join = 0;
+        requested = 1;
+    }
+    pthread_mutex_unlock(&g_mu);
+    return requested;
 }
 
 void view_end_command(void) {
@@ -897,6 +917,8 @@ void view_on_message(cJSON *msg) {
             g_view.my_lobby_id = lobby_id;
             if (strcmp(g_pending, CMD_CREATE_LOBBY) == 0) {
                 apply_team_locked(cJSON_GetObjectItem(data, "team"));
+            } else {
+                g_refresh_teams_after_join = 1;
             }
         }
     } else if (ok && strcmp(g_pending, CMD_LEAVE_LOBBY) == 0) {
