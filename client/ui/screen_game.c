@@ -26,19 +26,20 @@ typedef struct {
     const char *id;
     const char *label;
     const char *cost;
+    const char *stat;
     int         stock_index;
 } ShopRow;
 
-/* Display copy of the prices in API.md. The server remains the authority.
-   These strings are not sent. */
+/* Display copy of the prices and combat values. The server remains the authority.
+   These strings are not sent. Walls add DEF. Weapons deal ATK once. */
 static const ShopRow SHOP[] = {
-    { "fence",       "Fence",       "200 wood, 50 stone",              ITEM_FENCE },
-    { "wood_wall",   "Wood wall",   "1000 wood, 100 stone, 100 iron",  ITEM_WOOD_WALL },
-    { "stone_wall",  "Stone wall",  "200 wood, 1000 stone, 200 iron",  ITEM_STONE_WALL },
-    { "legend_wall", "Legend wall", "1000 wood, 2000 stone, 1000 iron", ITEM_LEGEND_WALL },
-    { "ballista",    "Ballista",    "1500 wood, 200 iron",             ITEM_BALLISTA },
-    { "catapult",    "Catapult",    "400 wood, 1500 stone, 300 iron",  ITEM_CATAPULT },
-    { "cannon",      "Cannon",      "500 wood, 2500 stone, 1800 iron", ITEM_CANNON },
+    { "fence",       "Fence",       "200 wood, 50 stone",               "DEF 200",  ITEM_FENCE },
+    { "wood_wall",   "Wood wall",   "1000 wood, 100 stone, 100 iron",   "DEF 1000", ITEM_WOOD_WALL },
+    { "stone_wall",  "Stone wall",  "200 wood, 1000 stone, 200 iron",   "DEF 3000", ITEM_STONE_WALL },
+    { "legend_wall", "Legend wall", "1000 wood, 2000 stone, 1000 iron", "DEF 8000", ITEM_LEGEND_WALL },
+    { "ballista",    "Ballista",    "1500 wood, 200 iron",              "ATK 1000", ITEM_BALLISTA },
+    { "catapult",    "Catapult",    "400 wood, 1500 stone, 300 iron",   "ATK 3000", ITEM_CATAPULT },
+    { "cannon",      "Cannon",      "500 wood, 2500 stone, 1800 iron",  "ATK 8000", ITEM_CANNON },
 };
 
 void screen_game_reset(void) {
@@ -108,15 +109,16 @@ static void sort_standings(StandingRow *rows, int n) {
 }
 
 static void draw_shop(const ClientView *view) {
-    Rectangle panel = { 200, 88, 880, 560 };
+    Rectangle panel = { 140, 88, 1000, 560 };
     ui_panel(panel);
-    ui_text(220, 104, 24, UI_TEXT, "Shop");
-    ui_text(220, 140, 16, UI_MUTED, "The server checks the price. Buy sends the item name.");
-    ui_text(220, 168, 16, UI_MUTED, "Item");
-    ui_text(420, 168, 16, UI_MUTED, "Cost");
-    ui_text(820, 168, 16, UI_MUTED, "Owned");
+    ui_text(160, 104, 24, UI_TEXT, "Shop");
+    ui_text(160, 140, 16, UI_MUTED, "Walls add DEF. Weapons deal ATK once, then they are used up.");
+    ui_text(160, 168, 16, UI_MUTED, "Item");
+    ui_text(340, 168, 16, UI_MUTED, "Cost");
+    ui_text(720, 168, 16, UI_MUTED, "Stat");
+    ui_text(860, 168, 16, UI_MUTED, "Owned");
 
-    if (ui_button((Rectangle){ 960, 100, 100, 32 }, "Close", true, false)) {
+    if (ui_button((Rectangle){ 1020, 100, 100, 32 }, "Close", true, false)) {
         g_shop = 0;
     }
 
@@ -124,12 +126,13 @@ static void draw_shop(const ClientView *view) {
     for (int i = 0; i < (int)(sizeof(SHOP) / sizeof(SHOP[0])); i++) {
         float y = 196 + i * 56;
         char owned[16];
-        ui_text(220, (int)y + 8, 18, UI_TEXT, SHOP[i].label);
-        ui_text(420, (int)y + 8, 16, UI_MUTED, SHOP[i].cost);
+        ui_text(160, (int)y + 8, 18, UI_TEXT, SHOP[i].label);
+        ui_text(340, (int)y + 8, 16, UI_MUTED, SHOP[i].cost);
+        ui_text(720, (int)y + 8, 18, UI_TEXT, SHOP[i].stat);
         if (!view->stock_known) snprintf(owned, sizeof(owned), "--");
         else snprintf(owned, sizeof(owned), "%d", view->stock[SHOP[i].stock_index]);
-        ui_text(820, (int)y + 8, 18, UI_TEXT, owned);
-        if (ui_button((Rectangle){ 900, y, 100, 32 }, "Buy", send, false)) {
+        ui_text(860, (int)y + 8, 18, UI_TEXT, owned);
+        if (ui_button((Rectangle){ 980, y, 100, 32 }, "Buy", send, false)) {
             ui_buy_item(SHOP[i].id);
         }
     }
