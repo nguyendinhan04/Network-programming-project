@@ -185,6 +185,7 @@ void view_finish_to_lobby(void);
 
 /* Returns 0 when a command is already waiting. */
 int  view_begin_command(const char *cmd);
+int view_take_team_refresh_request(void);
 void view_end_command(void);
 
 /*
